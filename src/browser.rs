@@ -46,6 +46,7 @@ struct Session {
     preview: Option<Arc<Preview>>,
     read_failed: bool,
     menu: Option<usize>,
+    anchor: Option<usize>,
     folders: bool,
     reading: bool,
     notes_scroll: UniformListScrollHandle,
@@ -63,11 +64,12 @@ pub struct Browser {
     picker: Option<Task<()>>,
     open: Job,
     progress: Option<String>,
-    error: Option<&'static str>,
+    error: Option<(&'static str, view::Command)>,
     session: Session,
     input: Entity<TextInput>,
     body: ListState,
     focus: view::Focus,
+    fonts: view::Fonts,
 }
 
 impl Browser {
@@ -93,6 +95,7 @@ impl Browser {
             session: Session::default(),
             input,
             focus,
+            fonts: view::Fonts::new(cx),
             body: ListState::new(0, ListAlignment::Top, px(300.)),
         };
         this.scan(false, cx);
@@ -117,7 +120,10 @@ impl Browser {
                 }
                 Ok(Ok(None)) => {}
                 _ => {
-                    this.error = Some("Folder picker unavailable. Start Clin with --vault DIR.");
+                    this.error = Some((
+                        "Folder picker unavailable. Start Clin with --vault DIR.",
+                        view::Command::Open,
+                    ));
                     cx.notify();
                 }
             });
@@ -172,6 +178,7 @@ impl Browser {
                 if this
                     .update(cx, |this, cx| {
                         match progress {
+                            Progress::Counting(_, _) if refresh && this.open.task.is_some() => {}
                             Progress::Counting(n, total) => {
                                 this.progress = Some(format!("Reading {n} of {total}…"))
                             }
@@ -197,13 +204,28 @@ impl Browser {
                 } else {
                     this.open.task = None;
                 }
-                this.progress = None;
+                let current = this.open.task.is_none();
+                if current {
+                    this.progress = None;
+                }
                 match result {
                     Ok((vault, catalog)) => {
-                        this.error = None;
+                        if current {
+                            this.error = None;
+                        }
                         this.install(vault, catalog, !refresh && !installed, cx);
                     }
-                    Err(e) => this.error = Some(e),
+                    Err(e) if current => {
+                        this.error = Some(if refresh {
+                            (
+                                "Refresh failed. Displayed notes may be outdated.",
+                                view::Command::Refresh,
+                            )
+                        } else {
+                            (e, view::Command::Retry)
+                        })
+                    }
+                    Err(_) => {}
                 }
                 if std::mem::take(&mut this.session.refresh_again) {
                     this.refresh(cx);
@@ -222,7 +244,10 @@ impl Browser {
         cx: &mut Context<Self>,
     ) {
         if switch {
-            self.session = Session::default();
+            self.session = Session {
+                refresh_again: self.session.refresh_again && self.session.vault.is_none(),
+                ..Default::default()
+            };
             self.input.update(cx, |field, cx| {
                 *field = TextInput::new(cx);
                 cx.notify();
@@ -292,6 +317,7 @@ impl Browser {
             s.selected = id;
             s.preview = None;
             s.menu = None;
+            s.anchor = None;
             self.body.reset(0);
             self.read(cx);
         }
@@ -334,6 +360,7 @@ impl Browser {
                     this.body
                         .reset(preview.as_ref().map_or(0, |p| p.blocks.len()));
                     s.menu = None;
+                    s.anchor = None;
                 }
                 s.read_failed = preview.is_none();
                 s.preview = preview;

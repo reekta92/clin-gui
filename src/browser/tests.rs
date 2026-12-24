@@ -1,6 +1,6 @@
 use super::{Arc, Browser, Options, bind};
-use gpui::Focusable;
 use gpui::{Entity, TestAppContext, VisualTestContext, prelude::*, px, size};
+use gpui::{EntityInputHandler, Focusable};
 use std::fs;
 
 fn setup(cx: &mut TestAppContext) -> (tempfile::TempDir, Entity<Browser>, &mut VisualTestContext) {
@@ -70,6 +70,9 @@ fn keyboard_refresh_and_switch(cx: &mut TestAppContext) {
         b.read_with(cx, |b, _| b.body.logical_scroll_top().item_ix),
         anchor
     );
+    cx.simulate_window_resize(cx.window_handle(), size(px(1100.), px(670.)));
+    cx.simulate_window_scale_factor_change(cx.window_handle(), 2.);
+    cx.run_until_parked();
     cx.simulate_keystrokes("ctrl-r ctrl-r");
     cx.run_until_parked();
     assert_eq!(
@@ -123,6 +126,60 @@ fn compact_navigation_and_deleted_selection(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("home");
     cx.run_until_parked();
     assert_eq!(body(&b, cx), "Personal");
+}
+
+#[gpui::test]
+fn tree_tab_order_and_filter_composition(cx: &mut TestAppContext) {
+    let (_dir, b, cx) = setup(cx);
+    cx.simulate_keystrokes("ctrl-f shift-tab end enter");
+    cx.run_until_parked();
+    assert_eq!(b.read_with(cx, |b, _| b.session.tree.scope.clone()), "team");
+    assert_eq!(body(&b, cx), "Decisions");
+    cx.simulate_keystrokes("tab");
+    let input = b.read_with(cx, |b, _| b.input.clone());
+    assert!(cx.update(|w, cx| input.focus_handle(cx).is_focused(w)));
+    cx.update(|w, cx| {
+        input.update(cx, |f, cx| {
+            f.replace_text_in_range(None, "te", w, cx);
+            f.replace_and_mark_text_in_range(None, "🌲", Some(0..2), w, cx);
+            assert_eq!(f.marked_text_range(w, cx), Some(2..4));
+        })
+    });
+    cx.simulate_keystrokes("escape");
+    assert_eq!(input.read_with(cx, |f, _| f.content.to_string()), "te");
+    cx.update(|w, cx| {
+        input.update(cx, |f, cx| {
+            f.replace_and_mark_text_in_range(None, "あ", None, w, cx);
+            f.replace_text_in_range(None, "am👩‍💻e\u{301}", w, cx);
+        })
+    });
+    cx.simulate_keystrokes("backspace backspace");
+    cx.run_until_parked();
+    assert_eq!(b.read_with(cx, |b, _| b.session.query.to_string()), "team");
+    cx.simulate_keystrokes("escape escape");
+    assert!(cx.update(|w, cx| b.read(cx).focus.notes.is_focused(w)));
+}
+
+#[gpui::test]
+fn failed_refresh_keeps_scope_and_retry_reloads_selected_bytes(cx: &mut TestAppContext) {
+    let (dir, b, cx) = setup(cx);
+    let path = dir.path().join("a");
+    cx.simulate_keystrokes("ctrl-f");
+    cx.simulate_input("team");
+    cx.run_until_parked();
+    let moved = dir.path().join("offline");
+    fs::rename(&path, &moved).unwrap();
+    cx.simulate_keystrokes("ctrl-r");
+    cx.run_until_parked();
+    assert!(b.read_with(cx, |b, _| b.error.is_some()));
+    assert_eq!(body(&b, cx), "Decisions");
+    fs::rename(&moved, &path).unwrap();
+    fs::write(path.join("team/weekly.md"), [255]).unwrap();
+    cx.simulate_keystrokes("ctrl-r");
+    cx.run_until_parked();
+    assert!(b.read_with(cx, |b, _| b.session.missing
+        && b.session.preview.is_none()
+        && b.session.catalog.failed.len() == 1));
 }
 
 #[gpui::test]

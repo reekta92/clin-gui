@@ -63,6 +63,9 @@ impl Vault {
             incomplete: !scan.complete,
             ..Default::default()
         };
+        result
+            .folders
+            .sort_by(|a, b| a.split('/').cmp(b.split('/')));
         let sort = |notes: &mut [NoteSummary]| {
             sort_notes(
                 notes,
@@ -98,28 +101,30 @@ impl Vault {
                 ));
             }
         }
-        if result.incomplete
-            && let Some(old) = previous
-        {
-            // Missing entries are inconclusive; known failures must still disappear.
-            result.notes = old
-                .notes
-                .iter()
-                .filter(|n| !result.failed.contains(&n.id))
-                .cloned()
-                .collect();
-            result.folders.clone_from(&old.folders);
-        } else {
+        if !result.retain_on_partial(previous) {
             sort(&mut result.notes);
-            result
-                .folders
-                .sort_by(|a, b| a.split('/').cmp(b.split('/')));
         }
         Ok(result)
     }
 }
 
 impl Catalog {
+    fn retain_on_partial(&mut self, previous: Option<&Catalog>) -> bool {
+        if self.incomplete
+            && let Some(old) = previous
+        {
+            // Missing entries are inconclusive; known failures must still disappear.
+            self.notes = old
+                .notes
+                .iter()
+                .filter(|n| !self.failed.contains(&n.id))
+                .cloned()
+                .collect();
+            self.folders.clone_from(&old.folders);
+            return true;
+        }
+        false
+    }
     pub fn matching(&self, folder: &str, query: &str) -> Vec<usize> {
         let matcher = TextMatcher::new(query, MatchMode::Literal);
         let prefix = format!("{folder}/");
@@ -206,5 +211,14 @@ mod tests {
         assert_eq!(c.matching("work", "").len(), 1);
         assert_eq!(c.matching("", "WORKSHOP/a").len(), 1);
         assert!(c.matching("", "secret body").is_empty());
+        let mut partial = Catalog {
+            incomplete: true,
+            ..Default::default()
+        };
+        partial.failed.insert("z.txt".into());
+        assert!(partial.retain_on_partial(Some(&c)));
+        assert_eq!(partial.notes.len(), 2);
+        assert!(partial.notes.iter().all(|n| n.id != "z.txt"));
+        assert_eq!(partial.folders, c.folders);
     }
 }

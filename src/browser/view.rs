@@ -3,7 +3,7 @@ use crate::preview::Block;
 
 #[derive(Clone, Copy, Debug, PartialEq, Action)]
 #[action(namespace=clin, no_json)]
-enum Command {
+pub(super) enum Command {
     Open,
     Refresh,
     Retry,
@@ -62,7 +62,7 @@ pub fn bind(cx: &mut App) {
 pub(super) struct Focus {
     pub open: FocusHandle,
     tree: FocusHandle,
-    notes: FocusHandle,
+    pub(super) notes: FocusHandle,
     reader: FocusHandle,
 }
 
@@ -79,7 +79,37 @@ impl Focus {
 }
 
 #[derive(Clone, Copy)]
+pub(super) struct Fonts {
+    ui: &'static str,
+    mono: &'static str,
+}
+
+impl Fonts {
+    pub fn new(cx: &App) -> Self {
+        let names = cx.text_system().all_font_names();
+        let choose = |families: &[&'static str], fallback| {
+            families
+                .iter()
+                .copied()
+                .find(|f| names.iter().any(|n| n == f))
+                .unwrap_or(fallback)
+        };
+        Self {
+            ui: choose(
+                &["IBM Plex Sans", "Noto Sans", "DejaVu Sans"],
+                ".SystemUIFont",
+            ),
+            mono: choose(
+                &["Noto Sans Mono", "DejaVu Sans Mono", "Menlo", "Consolas"],
+                "monospace",
+            ),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
 struct Theme {
+    fonts: Fonts,
     paper: Hsla,
     rail: Hsla,
     ink: Hsla,
@@ -91,13 +121,14 @@ struct Theme {
 }
 
 impl Theme {
-    fn new(window: &Window) -> Self {
+    fn new(window: &Window, fonts: Fonts) -> Self {
         let dark = matches!(
             window.appearance(),
             WindowAppearance::Dark | WindowAppearance::VibrantDark
         );
         let color = |light, dark_color| rgb(if dark { dark_color } else { light }).into();
         Self {
+            fonts,
             paper: color(0xfffefa, 0x1e2224),
             rail: color(0xf1f3ee, 0x181c1e),
             ink: color(0x222e2b, 0xe7ede9),
@@ -238,6 +269,7 @@ impl Browser {
                     && let Some(p) = &s.preview
                 {
                     if *action == Enter {
+                        s.anchor = Some(p.headings[i].index);
                         self.body.scroll_to(ListOffset {
                             item_ix: p.headings[i].index,
                             offset_in_item: px(0.),
@@ -293,7 +325,9 @@ impl Browser {
             .aria_label(label)
             .focusable()
             .tab_stop(true)
-            .when(action == Command::Open, |d| d.track_focus(&self.focus.open))
+            .when(label == "Open folder…", |d| {
+                d.track_focus(&self.focus.open)
+            })
             .cursor_pointer()
             .flex_none()
             .px_2()
@@ -360,6 +394,7 @@ impl Browser {
                                     .flex()
                                     .items_center()
                                     .h(px(34.))
+                                    .w_full()
                                     .px_2()
                                     .pl(px(8. + row.level.saturating_sub(1).min(7) as f32 * 14.))
                                     .border_1()
@@ -653,9 +688,10 @@ impl Browser {
                     )
                 } else {
                     let plain = id.ends_with(".txt") || p.excerpt;
+                    let anchor = s.anchor;
                     d.child(
                         list(self.body.clone(), move |i, _, _| {
-                            block(&p.blocks[i], t, plain)
+                            block(&p.blocks[i], t, plain, anchor == Some(i))
                         })
                         .flex_1()
                         .w_full(),
@@ -665,7 +701,7 @@ impl Browser {
     }
 }
 
-fn block(b: &Block, t: Theme, plain: bool) -> AnyElement {
+fn block(b: &Block, t: Theme, plain: bool, target: bool) -> AnyElement {
     let size = match b.heading {
         1 => 1.75,
         2 => 1.45,
@@ -678,7 +714,7 @@ fn block(b: &Block, t: Theme, plain: bool) -> AnyElement {
         .iter()
         .map(|(len, style)| {
             let mono = b.code || style.code;
-            let mut face = font(if mono { "monospace" } else { ".SystemUIFont" });
+            let mut face = font(if mono { t.fonts.mono } else { t.fonts.ui });
             if style.strong || b.heading > 0 {
                 face.weight = FontWeight::BOLD;
             }
@@ -688,7 +724,7 @@ fn block(b: &Block, t: Theme, plain: bool) -> AnyElement {
             TextRun {
                 len: *len,
                 font: face,
-                color: t.ink,
+                color: if target { t.accent } else { t.ink },
                 background_color: style.code.then_some(t.selected),
                 underline: None,
                 strikethrough: style.strike.then_some(StrikethroughStyle {
@@ -705,6 +741,7 @@ fn block(b: &Block, t: Theme, plain: bool) -> AnyElement {
         .justify_center()
         .px_6()
         .when(!plain, |d| d.pb_3())
+        .when(plain, |d| d.min_h(rems(1.55)))
         .when(b.heading > 0, |d| d.pt_4())
         .child(
             div()
@@ -716,7 +753,9 @@ fn block(b: &Block, t: Theme, plain: bool) -> AnyElement {
                 .when(b.heading > 0, |d| {
                     d.role(Role::Heading).aria_level(b.heading as usize)
                 })
-                .when(b.quote, |d| d.border_l_2().border_color(t.accent).pl_4())
+                .when(b.quote || target, |d| {
+                    d.border_l_2().border_color(t.accent).pl_4()
+                })
                 .when(b.code, |d| d.bg(t.rail).p_3().rounded_md())
                 .when(b.rule, |d| d.border_b_1().border_color(t.edge))
                 .text_size(rems(size))
@@ -728,7 +767,7 @@ fn block(b: &Block, t: Theme, plain: bool) -> AnyElement {
 
 impl Render for Browser {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = Theme::new(w);
+        let t = Theme::new(w, self.fonts);
         let s = &self.session;
         let active = s.vault.is_some();
         let name = s
@@ -760,6 +799,7 @@ impl Render for Browser {
         div()
             .id("browser")
             .key_context("Browser")
+            .font_family(t.fonts.ui)
             .on_action(cx.listener(Self::command))
             .size_full()
             .flex()
@@ -804,7 +844,7 @@ impl Render for Browser {
                         .child(text),
                 )
             })
-            .when_some(self.error, |d, e| {
+            .when_some(self.error, |d, (e, retry)| {
                 d.child(
                     div()
                         .flex()
@@ -812,7 +852,7 @@ impl Render for Browser {
                         .px_4()
                         .text_color(t.warning)
                         .child(div().flex_1().child(e))
-                        .child(self.button("Retry", Command::Retry, t, cx)),
+                        .child(self.button("Retry", retry, t, cx)),
                 )
             })
             .when(!warning.is_empty() || failed > 0, |d| {
@@ -822,11 +862,11 @@ impl Render for Browser {
                         .items_center()
                         .px_4()
                         .text_color(t.warning)
-                        .child(
-                            div()
-                                .flex_1()
-                                .child(format!("{warning}  {failed} unavailable.")),
-                        )
+                        .child(div().flex_1().child(if failed == 0 {
+                            warning.to_owned()
+                        } else {
+                            format!("{warning}  {failed} unavailable.")
+                        }))
                         .child(self.button("Retry scan", Command::Refresh, t, cx)),
                 )
             })
