@@ -1,0 +1,22 @@
+[package]
+name = "clin-gui"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+async-channel = "2.5"
+clap = { version = "4.6", features = ["derive"] }
+clin-core = { git = "https://github.com/reekta92/clin-core", rev = "d31bc0b03dd593ffeb35aec13b55cae40f0774a2" }
+comrak = { version = "0.56", default-features = false }
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", features = ["wayland", "x11"] }
+unicode-segmentation = "1.13"
+
+[dev-dependencies]
+gpui = { version = "=0.3.0", features = ["test-support"] }
+tempfile = "3"
+
+[profile.dev]
+debug = 0
