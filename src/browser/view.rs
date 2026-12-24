@@ -292,6 +292,11 @@ impl Browser {
                     }
                 }
             }
+            // Let GPUI synthesize a click for a focused button inside the reader.
+            Enter => {
+                cx.propagate();
+                return;
+            }
             _ => {}
         }
         cx.notify();

@@ -184,6 +184,24 @@ fn compact_navigation_and_deleted_selection(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn keyboard_can_activate_headings_button(cx: &mut TestAppContext) {
+    let (_dir, b, cx) = setup(cx);
+    cx.simulate_keystrokes("ctrl-f enter end enter");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("tab");
+    cx.simulate_keystrokes("enter");
+    cx.update(|w, cx| {
+        let keystroke = gpui::Keystroke::parse("enter").unwrap();
+        w.dispatch_event(
+            gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    assert_eq!(b.read_with(cx, |b, _| b.session.menu), Some(0));
+}
+
+#[gpui::test]
 fn tree_tab_order_and_filter_composition(cx: &mut TestAppContext) {
     let (_dir, b, cx) = setup(cx);
     cx.simulate_keystrokes("ctrl-f shift-tab end enter");
