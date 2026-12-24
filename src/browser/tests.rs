@@ -1,0 +1,147 @@
+use super::{Arc, Browser, Options, bind};
+use gpui::Focusable;
+use gpui::{Entity, TestAppContext, VisualTestContext, prelude::*, px, size};
+use std::fs;
+
+fn setup(cx: &mut TestAppContext) -> (tempfile::TempDir, Entity<Browser>, &mut VisualTestContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let cfg = root.join("config.toml");
+    fs::write(&cfg, "").unwrap();
+    for folder in ["a/personal", "a/team", "b/team"] {
+        fs::create_dir_all(root.join(folder)).unwrap();
+    }
+    let header = "---\ntitle: Meeting notes\n---\n";
+    fs::write(
+        root.join("a/personal/weekly.md"),
+        format!("{header}Personal"),
+    )
+    .unwrap();
+    fs::write(
+        root.join("a/team/weekly.md"),
+        format!(
+            "{header}# Decisions\nFirst\n\n{}# Decisions\nSecond\n\n{}",
+            "line\n\n".repeat(26),
+            "end\n\n".repeat(30)
+        ),
+    )
+    .unwrap();
+    fs::write(root.join("b/team/weekly.md"), "Different vault").unwrap();
+    let options = Options {
+        config: Some(cfg),
+        vault: Some(root.join("a")),
+    };
+    cx.update(|cx| {
+        crate::filter::bind(cx);
+        bind(cx)
+    });
+    let (b, cx) = cx.add_window_view(|w, cx| Browser::new(options, w, cx));
+    cx.simulate_window_resize(cx.window_handle(), size(px(1280.), px(800.)));
+    cx.run_until_parked();
+    (dir, b, cx)
+}
+
+fn body(b: &Entity<Browser>, cx: &VisualTestContext) -> String {
+    b.read_with(cx, |b, _| {
+        b.session.preview.as_ref().unwrap().blocks[0].text.clone()
+    })
+}
+
+#[gpui::test]
+fn keyboard_refresh_and_switch(cx: &mut TestAppContext) {
+    let (dir, b, cx) = setup(cx);
+    assert_eq!(body(&b, cx), "Personal");
+    assert!(
+        cx.debug_bounds("reader").unwrap().origin.x > cx.debug_bounds("results").unwrap().origin.x
+    );
+    cx.simulate_keystrokes("ctrl-f");
+    assert!(cx.update(|w, cx| b.read(cx).input.focus_handle(cx).is_focused(w)));
+    cx.simulate_input("team");
+    cx.run_until_parked();
+    assert_eq!(body(&b, cx), "Decisions");
+    cx.simulate_keystrokes("enter enter ctrl-shift-o down");
+    assert_eq!(b.read_with(cx, |b, _| b.session.menu), Some(1));
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let anchor = b.read_with(cx, |b, _| {
+        b.session.preview.as_ref().unwrap().headings[1].index
+    });
+    assert_eq!(
+        b.read_with(cx, |b, _| b.body.logical_scroll_top().item_ix),
+        anchor
+    );
+    cx.simulate_keystrokes("ctrl-r ctrl-r");
+    cx.run_until_parked();
+    assert_eq!(
+        b.read_with(cx, |b, _| b.body.logical_scroll_top().item_ix),
+        anchor
+    );
+    let path = dir.path().join("a/team/weekly.md");
+    for content in ["Saved one", "Saved two"] {
+        fs::write(&path, content).unwrap();
+        cx.simulate_keystrokes("ctrl-r");
+        cx.run_until_parked();
+        assert_eq!(body(&b, cx), content);
+    }
+    for path in [
+        None,
+        Some(dir.path().join("invalid")),
+        Some(dir.path().join("b")),
+    ] {
+        cx.simulate_keystrokes("ctrl-o");
+        cx.simulate_path_prompt_response(|opts| {
+            assert!(opts.directories && !opts.files && !opts.multiple);
+            path.clone().map(|p| vec![p])
+        });
+        cx.run_until_parked();
+        if path.as_ref().is_none_or(|p| !p.exists()) {
+            assert_eq!(body(&b, cx), "Saved two");
+            assert_eq!(b.read_with(cx, |b, _| b.session.query.to_string()), "team");
+        }
+    }
+    assert_eq!(body(&b, cx), "Different vault");
+    assert!(b.read_with(cx, |b, _| b.session.query.is_empty()));
+    assert!(!dir.path().join("a/.clin").exists());
+    assert!(!dir.path().join("b/.clin").exists());
+}
+
+#[gpui::test]
+fn compact_navigation_and_deleted_selection(cx: &mut TestAppContext) {
+    let (dir, b, cx) = setup(cx);
+    cx.simulate_window_resize(cx.window_handle(), size(px(720.), px(600.)));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("ctrl-f enter end enter");
+    cx.run_until_parked();
+    assert_eq!(body(&b, cx), "Decisions");
+    assert!(cx.debug_bounds("reader").is_some());
+    cx.simulate_keystrokes("escape");
+    assert!(cx.debug_bounds("results").is_some());
+    fs::remove_file(dir.path().join("a/team/weekly.md")).unwrap();
+    cx.simulate_keystrokes("ctrl-r");
+    cx.run_until_parked();
+    assert!(b.read_with(cx, |b, _| b.session.missing && b.session.preview.is_none()));
+    cx.simulate_keystrokes("home");
+    cx.run_until_parked();
+    assert_eq!(body(&b, cx), "Personal");
+}
+
+#[gpui::test]
+fn rapid_selection_and_superseded_work(cx: &mut TestAppContext) {
+    let (dir, b, cx) = setup(cx);
+    b.update(cx, |b, cx| {
+        b.select(Some(1), cx);
+        let first = Arc::downgrade(&b.session.read.ticket);
+        b.select(Some(0), cx);
+        b.select(Some(1), cx);
+        assert!(first.upgrade().is_none());
+        b.refresh(cx);
+        b.refresh(cx);
+        b.picked = Some(dir.path().join("bad"));
+        b.scan(false, cx);
+        b.picked = Some(dir.path().join("b"));
+        b.scan(false, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(body(&b, cx), "Different vault");
+    assert!(b.read_with(cx, |b, _| b.error.is_none() && b.progress.is_none()));
+}

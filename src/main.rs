@@ -1,10 +1,10 @@
+mod browser;
 mod filter;
 mod navigation;
 mod preview;
 mod vault;
 
 use clap::Parser;
-use gpui::Focusable;
 use gpui::{Bounds, WindowBounds, WindowOptions, prelude::*, px, size};
 use std::path::PathBuf;
 
@@ -23,6 +23,7 @@ fn main() {
     let options = Options::parse();
     gpui_platform::application().run(move |cx| {
         filter::bind(cx);
+        browser::bind(cx);
         cx.on_window_closed(|cx, _| cx.quit()).detach();
         let bounds = Bounds::centered(None, size(px(1200.), px(780.)), cx);
         let opening = cx.open_window(
@@ -33,10 +34,7 @@ fn main() {
             },
             move |window, cx| {
                 window.set_window_title("Clin");
-                let _ = options;
-                let input = cx.new(|cx| filter::TextInput::new(cx));
-                input.focus_handle(cx).focus(window, cx);
-                input
+                cx.new(|cx| browser::Browser::new(options, window, cx))
             },
         );
         cx.spawn(async move |cx| {
