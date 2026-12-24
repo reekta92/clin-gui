@@ -106,6 +106,61 @@ fn keyboard_refresh_and_switch(cx: &mut TestAppContext) {
     assert!(b.read_with(cx, |b, _| b.session.query.is_empty()));
     assert!(!dir.path().join("a/.clin").exists());
     assert!(!dir.path().join("b/.clin").exists());
+    cx.simulate_keystrokes("ctrl-f");
+    assert!(cx.update(|w, cx| b.read(cx).input.focus_handle(cx).is_focused(w)));
+}
+
+#[gpui::test]
+fn retry_bad_config_then_browse_read_only_saved_files(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("config.toml");
+    let vault = dir.path().join("vault");
+    let recovery = vault.join(".clin/recovery");
+    fs::create_dir_all(&recovery).unwrap();
+    let draft = recovery.join("pending.json");
+    fs::write(&draft, "unpublished").unwrap();
+    fs::write(&config, "broken = [").unwrap();
+    let note = vault.join("note.md");
+    fs::write(&note, "# Saved").unwrap();
+    let huge = vault.join("too-big.md");
+    fs::File::create(&huge)
+        .unwrap()
+        .set_len(16 * 1024 * 1024 + 1)
+        .unwrap();
+    let options = Options {
+        config: Some(config.clone()),
+        vault: Some(vault.clone()),
+    };
+    let (b, cx) = cx.add_window_view(|w, cx| Browser::new(options, w, cx));
+    cx.run_until_parked();
+    assert!(b.read_with(cx, |b, _| b.error.is_some() && b.session.vault.is_none()));
+    fs::write(&config, "[features]\noutline_view = false\n").unwrap();
+    let paths = [&config, &note, &huge, &draft, &vault, &recovery];
+    let snapshot = || {
+        paths.map(|path| {
+            let meta = path.metadata().unwrap();
+            (
+                meta.is_file(),
+                meta.permissions(),
+                meta.len(),
+                meta.modified().unwrap(),
+            )
+        })
+    };
+    let before = snapshot();
+    b.update(cx, |b, cx| b.scan(false, cx));
+    cx.run_until_parked();
+    assert_eq!(body(&b, cx), "Saved");
+    assert!(b.read_with(
+        cx,
+        |b, _| b.session.preview.as_ref().unwrap().headings.is_empty()
+            && b.session.catalog.failed.contains("too-big.md")
+    ));
+    assert_eq!(before, snapshot());
+    assert_eq!(fs::read_to_string(&draft).unwrap(), "unpublished");
+    assert_eq!(fs::read_to_string(note).unwrap(), "# Saved");
+    assert_eq!(fs::read_dir(vault).unwrap().count(), 3);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
 }
 
 #[gpui::test]

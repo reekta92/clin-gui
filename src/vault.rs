@@ -168,11 +168,49 @@ mod tests {
     }
 
     #[test]
+    fn first_batch_does_not_replace_final_sort_or_ignore_cancellation() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = dir.path().join("config.toml");
+        fs::write(&cfg, "[list]\ndefault_sort_order = \"descending\"").unwrap();
+        for n in 0..150 {
+            fs::write(dir.path().join(format!("{n:03}.md")), "# Sample").unwrap();
+        }
+        let vault = Vault::open(
+            Options {
+                config: Some(cfg),
+                vault: Some(dir.path().into()),
+            },
+            None,
+        )
+        .unwrap();
+        let (tx, rx) = async_channel::bounded(2);
+        let all = vault.scan(&tx, true, None).unwrap();
+        assert!(matches!(rx.try_recv(), Ok(Progress::Counting(0, 150))));
+        let Progress::First(_, batch) = rx.try_recv().unwrap() else {
+            panic!("no first batch")
+        };
+        assert_eq!(batch.notes.len(), 64);
+        assert_eq!(batch.notes[0].id, "063.md");
+        assert_eq!(all.notes[0].id, "149.md");
+        drop(rx);
+        assert!(vault.scan(&tx, false, None).is_err());
+    }
+
+    #[test]
     fn public_catalog_and_partial_refresh() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let cfg = root.join("config.toml");
-        fs::write(&cfg, format!("[core]\nstorage_path = {:?}\n[list]\nfile_extensions = [\"all\"]\npinned_on_top = true\nskip_dirs = [\"skip\"]",root)).unwrap();
+        let profile = format!(
+            r#"[core]
+storage_path = {root:?}
+[list]
+file_extensions = ["all"]
+pinned_on_top = true
+skip_dirs = ["skip"]
+"#
+        );
+        fs::write(&cfg, profile).unwrap();
         for folder in ["work/empty", "workshop", ".clin", "skip"] {
             fs::create_dir_all(root.join(folder)).unwrap();
         }

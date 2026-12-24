@@ -181,7 +181,7 @@ impl TextInput {
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            self.replace_text_in_range(None, &text.replace("\n", " "), window, cx);
+            self.replace_text_in_range(None, &text, window, cx);
         }
     }
 
@@ -225,6 +225,9 @@ impl TextInput {
         else {
             return 0;
         };
+        if line.text != self.content {
+            return self.cursor_offset();
+        }
         if position.y < bounds.top() {
             return 0;
         }
@@ -299,6 +302,28 @@ impl TextInput {
             .grapheme_indices(true)
             .find_map(|(idx, _)| (idx > offset).then_some(idx))
             .unwrap_or(self.content.len())
+    }
+
+    fn replace(
+        &mut self,
+        range_utf16: Option<Range<usize>>,
+        new_text: &str,
+    ) -> Option<Range<usize>> {
+        let range = range_utf16
+            .as_ref()
+            .map(|range_utf16| self.range_from_utf16(range_utf16))
+            .or(self.marked_range.clone())
+            .unwrap_or(self.selected_range.clone());
+
+        let text = new_text.replace(['\n', '\r', '\t'], " ");
+        let new_text = text.as_str();
+        if range.start > range.end || self.content.len() - range.len() + new_text.len() > 4096 {
+            return None;
+        }
+        self.content =
+            (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
+                .into();
+        Some(range.start..range.start + new_text.len())
     }
 
     fn reset(&mut self, window: &Window, cx: &mut Context<Self>) {
@@ -382,21 +407,10 @@ impl EntityInputHandler for TextInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let range = range_utf16
-            .as_ref()
-            .map(|range_utf16| self.range_from_utf16(range_utf16))
-            .or(self.marked_range.clone())
-            .unwrap_or(self.selected_range.clone());
-
-        let text = new_text.replace(['\n', '\r', '\t'], " ");
-        let new_text = text.as_str();
-        if self.content.len() - range.len() + new_text.len() > 4096 {
+        let Some(range) = self.replace(range_utf16, new_text) else {
             return;
-        }
-        self.content =
-            (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
-                .into();
-        self.selected_range = range.start + new_text.len()..range.start + new_text.len();
+        };
+        self.selected_range = range.end..range.end;
         self.selection_reversed = false;
         self.marked_range.take();
         window.notify_text_input_changed(&self.focus_handle);
@@ -411,25 +425,10 @@ impl EntityInputHandler for TextInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let range = range_utf16
-            .as_ref()
-            .map(|range_utf16| self.range_from_utf16(range_utf16))
-            .or(self.marked_range.clone())
-            .unwrap_or(self.selected_range.clone());
-
-        let text = new_text.replace(['\n', '\r', '\t'], " ");
-        let new_text = text.as_str();
-        if self.content.len() - range.len() + new_text.len() > 4096 {
+        let Some(range) = self.replace(range_utf16, new_text) else {
             return;
-        }
-        self.content =
-            (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
-                .into();
-        if !new_text.is_empty() {
-            self.marked_range = Some(range.start..range.start + new_text.len());
-        } else {
-            self.marked_range = None;
-        }
+        };
+        self.marked_range = (!range.is_empty()).then_some(range.clone());
         let insertion_start_utf16 = self.offset_to_utf16(range.start);
         let inserted_length_utf16 = new_text.encode_utf16().count();
         self.selected_range = new_selected_range_utf16
@@ -439,7 +438,7 @@ impl EntityInputHandler for TextInput {
                         ..insertion_start_utf16 + selected.end.min(inserted_length_utf16)),
                 )
             })
-            .unwrap_or_else(|| range.start + new_text.len()..range.start + new_text.len());
+            .unwrap_or(range.end..range.end);
         self.selection_reversed = false;
 
         window.notify_text_input_changed(&self.focus_handle);

@@ -21,6 +21,11 @@ struct Options {
 
 fn main() {
     let options = Options::parse();
+    #[cfg(target_os = "linux")]
+    if gpui::guess_compositor() == "headless" {
+        eprintln!("Clin requires a Wayland or X11 display.");
+        std::process::exit(1);
+    }
     gpui_platform::application().run(move |cx| {
         filter::bind(cx);
         browser::bind(cx);
@@ -52,6 +57,7 @@ fn main() {
 fn rejects_ambiguous_launch_options() {
     for args in [
         vec!["--vault"],
+        vec!["--vault", ""],
         vec!["--config", "a", "--config", "b"],
         vec!["--unknown"],
     ] {

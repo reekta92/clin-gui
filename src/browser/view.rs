@@ -382,6 +382,8 @@ impl Browser {
                                     .to_owned();
                                 let cursor = tree.cursor == i && b.focus.tree.is_focused(w);
                                 let toggle = view.clone();
+                                let path = row.path.clone();
+                                let branch = path.clone();
                                 let choose = view.clone();
                                 div()
                                     .id(row.path.clone())
@@ -417,7 +419,14 @@ impl Browser {
                                                         toggle.update(cx, |b, cx| {
                                                             b.focus.tree.focus(w, cx);
                                                             let s = &mut b.session;
-                                                            s.tree.toggle(i, &s.catalog.folders);
+                                                            if s.tree
+                                                                .rows
+                                                                .get(i)
+                                                                .is_some_and(|r| r.path == branch)
+                                                            {
+                                                                s.tree
+                                                                    .toggle(i, &s.catalog.folders);
+                                                            }
                                                             cx.notify();
                                                         });
                                                     },
@@ -426,7 +435,16 @@ impl Browser {
                                     )
                                     .child(div().truncate().child(label))
                                     .on_click(move |_, w, cx| {
-                                        choose.update(cx, |b, cx| b.folder(i, w, cx))
+                                        choose.update(cx, |b, cx| {
+                                            if b.session
+                                                .tree
+                                                .rows
+                                                .get(i)
+                                                .is_some_and(|r| r.path == path)
+                                            {
+                                                b.folder(i, w, cx)
+                                            }
+                                        })
                                     })
                             })
                             .collect()
@@ -510,6 +528,7 @@ impl Browser {
                                 .map(|i| {
                                     let n = &s.catalog.notes[s.visible[i]];
                                     let selected = s.row == Some(i);
+                                    let id = n.id.clone();
                                     let choose = view.clone();
                                     div()
                                         .id(n.id.clone())
@@ -541,6 +560,14 @@ impl Browser {
                                         )
                                         .on_click(move |_, w, cx| {
                                             choose.update(cx, |b, cx| {
+                                                let s = &b.session;
+                                                if !s
+                                                    .visible
+                                                    .get(i)
+                                                    .is_some_and(|&j| s.catalog.notes[j].id == id)
+                                                {
+                                                    return;
+                                                }
                                                 b.session.menu = None;
                                                 b.select(Some(i), cx);
                                                 if compact(w) {
@@ -657,6 +684,7 @@ impl Browser {
                             range
                                 .map(|i| {
                                     let h = &p.headings[i];
+                                    let preview = Arc::downgrade(&p);
                                     let view = view.clone();
                                     div()
                                         .id(("heading", h.index))
@@ -674,6 +702,13 @@ impl Browser {
                                         .child(h.title.clone())
                                         .on_click(move |_, w, cx| {
                                             view.update(cx, |b, cx| {
+                                                if b.session.menu.is_none()
+                                                    || !b.session.preview.as_ref().is_some_and(
+                                                        |p| preview.ptr_eq(&Arc::downgrade(p)),
+                                                    )
+                                                {
+                                                    return;
+                                                }
                                                 b.session.menu = Some(i);
                                                 b.focus.reader.focus(w, cx);
                                                 b.command(&Command::Enter, w, cx);
