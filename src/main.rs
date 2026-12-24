@@ -1,4 +1,7 @@
 mod filter;
+mod navigation;
+mod preview;
+mod vault;
 
 use clap::Parser;
 use gpui::Focusable;
