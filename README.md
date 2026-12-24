@@ -5,8 +5,6 @@ Browse a folder and its descendants, filter by title or path, and jump to headin
 The desktop reader uses [clin-core](https://github.com/reekta92/clin-core) directly.
 No terminal client, service, or sibling checkout is required.
 
-![Clin reading the second Decisions heading in a disposable vault](docs/reader.png)
-
 ## Run on Linux
 
 Install stable Rust with rustup. The checked-in toolchain file selects stable independently
