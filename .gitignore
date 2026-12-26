@@ -1,1 +1,6 @@
 /target
+/.impeccable/questions/
+/.impeccable/mocks/
+/.impeccable/review/
+/.impeccable/reference/
+/.impeccable/config.local.json
