@@ -87,6 +87,7 @@ impl Browser {
             });
         }
         self.session.reading = true;
+        self.session.workspace.open(workspace::Widget::Note, false);
         self.session
             .find
             .as_ref()
@@ -153,6 +154,7 @@ impl Browser {
         }
         self.session.folders = false;
         self.session.reading = false;
+        self.session.workspace.open(workspace::Widget::Notes, false);
         if self.session.search.is_none() {
             let input = cx.new(|cx| TextInput::search("Search saved bodies", cx));
             let watch = cx.observe(&input, |b, input, cx| {

@@ -19,6 +19,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub(super) enum Departure {
     Done,
+    CloseWidget,
     Workflow(view::Command),
     Back,
     Select(String),
@@ -260,6 +261,16 @@ impl Edit {
 
 impl Browser {
     pub(super) fn open_editor(&mut self, hit: Option<super::search::Hit>, cx: &mut Context<Self>) {
+        if self.session.flow.active() {
+            if self.session.flow.writing
+                || self.session.flow.confirm.is_some()
+                || self.session.unsaved(cx)
+            {
+                self.back(true, cx);
+                return;
+            }
+            self.leave(true, cx);
+        }
         let s = &mut self.session;
         let Some(vault) = s.vault.clone() else { return };
         if s.edit.as_ref().is_some_and(|e| !e.readonly) || s.resolving {
@@ -388,6 +399,7 @@ impl Browser {
         s.menu = None;
         s.reading = true;
         s.folders = false;
+        s.workspace.open(workspace::Widget::Note, false);
         s.source_line = line;
         s.focus = Some(body.focus_handle(cx));
         s.edit = Some(Edit {
@@ -641,11 +653,15 @@ impl Browser {
         s.loading_hit = false;
         s.read.cancel();
         s.disk = None;
+        s.workspace.sync_recovery(s.review.is_some());
         s.disclosure = None;
         let saved_revision = s.edit.as_ref().map(|e| e.revision.clone());
         if let Some(e) = s.edit.take() {
             s.notice = e.warning;
-            if matches!(intent, Departure::Done | Departure::Back) {
+            if matches!(
+                intent,
+                Departure::Done | Departure::Back | Departure::CloseWidget
+            ) {
                 s.return_line = Some((e.revision, e.body.read(cx).current_line()));
             }
             s.source_line = None;
@@ -662,9 +678,23 @@ impl Browser {
                 s.row = s.visible.iter().position(|&i| s.catalog.notes[i].id == id);
                 s.preview = None;
                 s.reading = true;
+                s.workspace.open(workspace::Widget::Note, false);
                 s.menu = None;
                 s.anchor = None;
                 self.body.reset(0);
+                self.read(cx);
+            }
+            Departure::CloseWidget => {
+                let s = &mut self.session;
+                s.reading = false;
+                s.workspace.close(workspace::Widget::Note, true);
+                s.focus = Some(if s.workspace.contains(workspace::Widget::Notes) {
+                    self.focus.notes.clone()
+                } else if s.workspace.contains(workspace::Widget::Folders) {
+                    self.focus.tree.clone()
+                } else {
+                    self.focus.open.clone()
+                });
                 self.read(cx);
             }
             Departure::Done | Departure::Back => {

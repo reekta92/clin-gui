@@ -43,6 +43,8 @@ impl Browser {
                             confirm: false,
                             disk: false,
                         });
+                        s.workspace.sync_recovery(true);
+                        s.focus = Some(b.focus.recovery.clone());
                         None
                     }
                     Err(err) if error_code(&err) == ErrorCode::Busy => {
@@ -86,6 +88,7 @@ impl Browser {
                 let s = &mut b.session;
                 s.resolving = false;
                 s.review = None;
+                s.workspace.sync_recovery(s.disk.is_some());
                 s.notice = Some(match result {
                     Ok(true) => "Selected recovery record resolved.",
                     Ok(false) => "Draft applied; could not update writing goals.",

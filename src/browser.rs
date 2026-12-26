@@ -17,6 +17,7 @@ mod templates;
 mod tests;
 mod view;
 mod workflow;
+mod workspace;
 pub use view::bind;
 
 // Dropping a GPUI task cancels its continuation. Tickets also invalidate in-flight
@@ -73,6 +74,7 @@ struct Session {
     anchor: Option<usize>,
     folders: bool,
     reading: bool,
+    workspace: workspace::Workspace,
     notes_scroll: UniformListScrollHandle,
     tree_scroll: UniformListScrollHandle,
     heading_scroll: UniformListScrollHandle,
@@ -450,6 +452,8 @@ impl Browser {
                 };
                 if show {
                     s.disk = text;
+                    s.workspace
+                        .sync_recovery(s.review.is_some() || s.disk.is_some());
                 }
                 if changed && revision == e.revision {
                     if e.readonly {

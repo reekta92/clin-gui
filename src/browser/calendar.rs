@@ -420,7 +420,7 @@ impl Browser {
         };
         c.location = location;
         c.first();
-        self.session.focus = Some(self.focus.reader.clone());
+        self.session.focus = Some(self.focus.workflow.clone());
         if before != Some(range) {
             self.load_period(cx)
         }

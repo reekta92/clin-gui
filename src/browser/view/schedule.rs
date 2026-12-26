@@ -119,9 +119,9 @@ impl Browser {
                         .flex()
                         .flex_wrap()
                         .gap_2()
-                        .child(self.button("Edit series", Command::EditEvent, t, cx))
+                        .child(self.flow_button("Edit series", Command::EditEvent, t, cx))
                         .child(
-                            self.button("Delete series…", Command::DeleteEvent, t, cx)
+                            self.flow_button("Delete series…", Command::DeleteEvent, t, cx)
                                 .text_color(t.warning),
                         ),
                 )
@@ -212,20 +212,20 @@ impl Browser {
                     .flex_wrap()
                     .items_center()
                     .gap_1()
-                    .child(self.button("Previous", Command::PageUp, t, cx))
-                    .child(self.button("Today", Command::Today, t, cx))
-                    .child(self.button("Next", Command::PageDown, t, cx))
+                    .child(self.flow_button("Previous", Command::PageUp, t, cx))
+                    .child(self.flow_button("Today", Command::Today, t, cx))
+                    .child(self.flow_button("Next", Command::PageDown, t, cx))
                     .child(
-                        self.button("Month", Command::Month, t, cx)
+                        self.flow_button("Month", Command::Month, t, cx)
                             .when(!agenda, |d| d.bg(t.selected).aria_selected(true)),
                     )
                     .child(
-                        self.button("Agenda", Command::Agenda, t, cx)
+                        self.flow_button("Agenda", Command::Agenda, t, cx)
                             .when(agenda, |d| d.bg(t.selected).aria_selected(true)),
                     )
-                    .child(self.button("Reload", Command::Refresh, t, cx))
+                    .child(self.flow_button("Reload", Command::Refresh, t, cx))
                     .when(c.loaded(), |d| {
-                        d.child(self.button("New event", Command::NewEvent, t, cx))
+                        d.child(self.flow_button("New event", Command::NewEvent, t, cx))
                     }),
             )
             .child(
@@ -272,8 +272,8 @@ impl Browser {
                     .items_center()
                     .gap_2()
                     .child(div().flex_1().truncate().child(n.id.clone()))
-                    .child(self.button("Schedule note", Command::Schedule, t, cx))
-                    .child(self.button(
+                    .child(self.flow_button("Schedule note", Command::Schedule, t, cx))
+                    .child(self.flow_button(
                         if c.manage {
                             "Hide links"
                         } else {
@@ -391,7 +391,7 @@ impl Browser {
                                         && let Some(c) = &mut b.session.flow.calendar
                                     {
                                         c.select(i);
-                                        b.session.focus = Some(b.focus.reader.clone());
+                                        b.session.focus = Some(b.focus.workflow.clone());
                                         cx.notify()
                                     }
                                 })

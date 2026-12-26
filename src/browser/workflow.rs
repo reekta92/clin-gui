@@ -121,7 +121,7 @@ impl Session {
             || c.list.week_start != base.list.week_start
             || c.editor.soft_wrap != base.editor.soft_wrap
     }
-    fn unsaved(&self, cx: &App) -> bool {
+    pub(super) fn unsaved(&self, cx: &App) -> bool {
         self.settings_changed()
             || self.flow.templates.as_ref().is_some_and(|t| t.dirty(cx))
             || self
@@ -211,6 +211,10 @@ impl Browser {
             if let Some(v) = &s.vault {
                 add("refresh", "Refresh", "Ctrl+R", Refresh);
                 add("search", "Search saved notes", "Ctrl+Shift+F", Search);
+                add("workspace.folders", "Panel: Folders", "", Folders);
+                add("workspace.notes", "Panel: Notes", "", ToggleNotes);
+                add("workspace.note", "Panel: Note", "", ToggleNote);
+                add("workspace.reset", "Reset layout", "", ResetLayout);
                 if self.open.task.is_none() {
                     add("settings", "Settings", "", Settings);
                     if v.config.features.templates.is_enabled() {
@@ -389,6 +393,20 @@ impl Browser {
         if flow.writing {
             return true;
         }
+        let browse_focused = self.focus.tree.is_focused(w)
+            || self.focus.notes.is_focused(w)
+            || self.focus.reader.is_focused(w)
+            || self.input.focus_handle(cx).is_focused(w);
+        if browse_focused
+            && flow.confirm.is_none()
+            && !flow.composing(cx)
+            && !matches!(
+                a,
+                Quit | Commands | Notes | Settings | Templates | Calendar | ReturnCalendar | Manage
+            )
+        {
+            return false;
+        }
         if let Some(field) = flow
             .inputs()
             .into_iter()
@@ -407,7 +425,7 @@ impl Browser {
                 } else {
                     w.focus_prev(cx)
                 }
-                if self.focus.reader.is_focused(w) {
+                if self.focus.workflow.is_focused(w) {
                     flow.scroll.set_offset(Default::default());
                 }
                 cx.notify()
@@ -439,7 +457,7 @@ impl Browser {
                 }
             }
             Escape | Back | Notes => self.back(a == Notes, cx),
-            Enter if !self.focus.reader.is_focused(w) => cx.propagate(),
+            Enter if !self.focus.workflow.is_focused(w) => cx.propagate(),
             _ if flow.calendar.is_some() => self.calendar_command(a, cx),
             _ => {}
         }
@@ -455,16 +473,24 @@ impl Browser {
         let s = &mut self.session;
         let Some(v) = s.vault.clone() else { return };
         s.menu = None;
-        s.focus = Some(self.focus.reader.clone());
+        s.focus = Some(self.focus.workflow.clone());
         s.flow = Flow::default();
-        match a {
-            Settings => s.flow.settings = Some(Box::new(v.config.clone())),
-            Templates if v.config.features.templates.is_enabled() => self.open_templates(cx),
+        let widget = match a {
+            Settings => {
+                s.flow.settings = Some(Box::new(v.config.clone()));
+                workspace::Widget::Settings
+            }
+            Templates if v.config.features.templates.is_enabled() => {
+                self.open_templates(cx);
+                workspace::Widget::Templates
+            }
             Calendar | ReturnCalendar | Manage if v.config.features.calendar.is_enabled() => {
-                self.open_calendar(a, saved_revision, cx)
+                self.open_calendar(a, saved_revision, cx);
+                workspace::Widget::Calendar
             }
             _ => return,
-        }
+        };
+        self.session.workspace.replace_workflow(Some(widget));
         self.read(cx);
         cx.notify();
     }
@@ -485,7 +511,7 @@ impl Browser {
     pub(super) fn confirm(&mut self, confirm: Confirm, cx: &mut Context<Self>) {
         self.session.flow.scroll.set_offset(Default::default());
         self.session.flow.confirm = Some(confirm);
-        self.session.focus = Some(self.focus.reader.clone());
+        self.session.focus = Some(self.focus.workflow.clone());
         cx.notify();
     }
     pub fn keep_form(&mut self, cx: &mut Context<Self>) {
@@ -503,7 +529,7 @@ impl Browser {
                     .first()
                     .map(|i| i.focus_handle(cx))
             })
-            .or_else(|| Some(self.focus.reader.clone()));
+            .or_else(|| Some(self.focus.workflow.clone()));
         cx.notify();
     }
     pub fn accept(&mut self, cx: &mut Context<Self>) {
@@ -533,8 +559,8 @@ impl Browser {
             self.leave(all, cx)
         }
     }
-    fn leave(&mut self, all: bool, cx: &mut Context<Self>) {
-        self.session.focus = Some(self.focus.reader.clone());
+    pub(super) fn leave(&mut self, all: bool, cx: &mut Context<Self>) {
+        self.session.focus = Some(self.focus.workflow.clone());
         if !all && self.calendar_back(cx) {
             return;
         }
@@ -542,6 +568,7 @@ impl Browser {
             self.session.calendar_return = Some(c.location);
         }
         self.session.flow = Flow::default();
+        self.session.workspace.replace_workflow(None);
         self.session.focus = Some(if self.session.reading {
             self.focus.reader.clone()
         } else {
@@ -583,6 +610,8 @@ impl Browser {
     pub fn reveal(&mut self, id: String, cx: &mut Context<Self>) {
         let s = &mut self.session;
         s.flow = Flow::default();
+        s.workspace.replace_workflow(None);
+        s.workspace.open(workspace::Widget::Note, false);
         s.search = None;
         s.tree.scope.clear();
         s.query = "".into();
@@ -617,7 +646,7 @@ impl Browser {
             let result = task.await;
             let _ = this.update(cx, |b, cx| {
                 b.session.flow.writing = false;
-                b.session.focus = Some(b.focus.reader.clone());
+                b.session.focus = Some(b.focus.workflow.clone());
                 done(b, result, cx);
                 cx.notify();
             });

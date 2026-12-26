@@ -292,7 +292,7 @@ impl Browser {
                         .items_center()
                         .flex_wrap()
                         .gap_2()
-                        .child(self.button(
+                        .child(self.flow_button(
                             if f.settings.is_some() && !self.session.settings_changed() {
                                 "Done"
                             } else if f.settings.is_some() || f.templates.is_some() {
@@ -312,7 +312,7 @@ impl Browser {
                                 .child(title),
                         )
                         .when(f.calendar.as_ref().is_some_and(|c| c.form.is_none()), |d| {
-                            d.child(self.button("Commands", Command::Commands, t, cx))
+                            d.child(self.flow_button("Commands", Command::Commands, t, cx))
                         }),
                 )
                 .when_some(f.message.clone(), |d, m| {
@@ -343,11 +343,16 @@ impl Browser {
         }
         div()
             .key_context("Pane")
-            .track_focus(&self.focus.reader)
+            .track_focus(&self.focus.workflow)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|b, _, w, cx| b.focus.workflow.focus(w, cx)),
+            )
             .id("workflow")
             .track_scroll(&f.scroll)
             .overflow_y_scroll()
             .flex_1()
+            .size_full()
             .min_h_0()
             .px_3()
             .border_1()

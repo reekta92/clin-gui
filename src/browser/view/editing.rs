@@ -20,6 +20,7 @@ impl Browser {
             match action {
                 Escape | Cancel => {
                     s.review = None;
+                    s.workspace.sync_recovery(s.disk.is_some());
                     self.focus.open.focus(w, cx);
                 }
                 MoreRecords => self.review((index + 1) % count, cx),
@@ -43,6 +44,7 @@ impl Browser {
         if s.disk.is_some() {
             if matches!(action, Escape | Cancel | Disk) {
                 s.disk = None;
+                s.workspace.sync_recovery(s.review.is_some());
                 cx.notify();
             }
             return !matches!(action, Next | Prev | Enter);
@@ -186,7 +188,9 @@ impl Browser {
         };
         div()
             .flex_1()
+            .size_full()
             .min_w_0()
+            .min_h_0()
             .flex()
             .flex_col()
             .overflow_hidden()
@@ -198,7 +202,7 @@ impl Browser {
                     .py_1()
                     .border_b_1()
                     .border_color(t.edge)
-                    .when(compact(w), |d| {
+                    .when(compact(w) && !s.workspace.customized, |d| {
                         d.child(self.button("Back", Command::Back, t, cx))
                     })
                     .child(
@@ -428,7 +432,16 @@ impl Browser {
     pub(super) fn recovery_view(&self, t: Theme, cx: &Context<Self>) -> impl IntoElement {
         use Command::*;
         let s = &self.session;
-        let mut pane = div().flex().flex_col().flex_1().min_w_0().p_3().gap_2();
+        let mut pane = t
+            .pane(&self.focus.recovery)
+            .flex_1()
+            .size_full()
+            .p_3()
+            .gap_2()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|b, _, w, cx| b.focus.recovery.focus(w, cx)),
+            );
         let text = if let Some(r) = &s.review {
             let record = &r.record;
             let status = record.status();

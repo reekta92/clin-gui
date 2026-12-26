@@ -1,0 +1,180 @@
+use super::*;
+use crate::browser::{edit::Problem, view::Command};
+use gpui::{
+    InputEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, point,
+};
+
+fn click(cx: &mut VisualTestContext, selector: &'static str) {
+    let bounds = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("missing debug bounds for {selector}"));
+    let pos = bounds.center();
+    cx.update(|w, cx| {
+        w.dispatch_event(
+            MouseDownEvent {
+                position: pos,
+                button: MouseButton::Left,
+                click_count: 1,
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+        w.dispatch_event(
+            MouseUpEvent {
+                position: pos,
+                button: MouseButton::Left,
+                click_count: 1,
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+}
+
+fn drag(cx: &mut VisualTestContext, from: Point<Pixels>, to: Point<Pixels>) {
+    cx.update(|w, cx| {
+        w.dispatch_event(
+            MouseMoveEvent {
+                position: from,
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+        w.dispatch_event(
+            MouseDownEvent {
+                position: from,
+                button: MouseButton::Left,
+                click_count: 1,
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+        // Cross GPUI's drag threshold first, then move to the drop position.
+        w.dispatch_event(
+            MouseMoveEvent {
+                position: point(from.x + px(12.), from.y),
+                pressed_button: Some(MouseButton::Left),
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+        w.dispatch_event(
+            MouseMoveEvent {
+                position: to,
+                pressed_button: Some(MouseButton::Left),
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+        w.dispatch_event(
+            MouseUpEvent {
+                position: to,
+                button: MouseButton::Left,
+                click_count: 1,
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn solo_widget_fills_workspace_then_pair_splits_half_and_resizes(cx: &mut TestAppContext) {
+    let (_dir, _b, cx) = setup(cx);
+    click(cx, "close-widget-folders");
+    click(cx, "close-widget-note");
+
+    let ws = cx.debug_bounds("workspace").unwrap();
+    let notes = cx.debug_bounds("widget-notes").unwrap();
+    assert!(cx.debug_bounds("widget-folders").is_none());
+    assert!(cx.debug_bounds("widget-note").is_none());
+    // Workspace has 6px padding on each side (p_1p5).
+    assert!((f32::from(ws.size.width) - f32::from(notes.size.width) - 12.).abs() < 2.);
+    assert!((f32::from(ws.size.height) - f32::from(notes.size.height) - 12.).abs() < 2.);
+
+    click(cx, "dock-widget-note");
+
+    let notes = cx.debug_bounds("widget-notes").unwrap();
+    let note = cx.debug_bounds("widget-note").unwrap();
+    assert!(note.origin.x > notes.origin.x);
+    assert!((f32::from(notes.size.width) - f32::from(note.size.width)).abs() < 2.);
+
+    let splitter = cx.debug_bounds("splitter-3").unwrap();
+    drag(
+        cx,
+        splitter.center(),
+        point(splitter.center().x + px(180.), splitter.center().y),
+    );
+    let notes_after = cx.debug_bounds("widget-notes").unwrap();
+    let note_after = cx.debug_bounds("widget-note").unwrap();
+    assert!(notes_after.size.width > notes.size.width + px(120.));
+    assert!(note_after.size.width < note.size.width - px(120.));
+}
+
+#[gpui::test]
+fn titlebar_drag_and_drop_docks_vertical_swaps_and_docks_calendar(cx: &mut TestAppContext) {
+    let (_dir, b, cx) = setup(cx);
+    click(cx, "close-widget-folders");
+
+    let titlebar = cx.debug_bounds("titlebar-widget-note").unwrap();
+    let notes = cx.debug_bounds("widget-notes").unwrap();
+    let bottom_zone = point(notes.center().x, notes.bottom() - px(30.));
+    drag(cx, titlebar.center(), bottom_zone);
+
+    let notes_v = cx.debug_bounds("widget-notes").unwrap();
+    let note_v = cx.debug_bounds("widget-note").unwrap();
+    assert!(note_v.origin.y > notes_v.origin.y);
+    assert!((f32::from(notes_v.size.width) - f32::from(note_v.size.width)).abs() < 2.);
+    assert!((f32::from(notes_v.size.height) - f32::from(note_v.size.height)).abs() < 2.);
+
+    // Drag Note onto the center of Notes to swap positions.
+    let titlebar = cx.debug_bounds("titlebar-widget-note").unwrap();
+    drag(cx, titlebar.center(), notes_v.center());
+    let notes_swapped = cx.debug_bounds("widget-notes").unwrap();
+    let note_swapped = cx.debug_bounds("widget-note").unwrap();
+    assert!(note_swapped.origin.y < notes_swapped.origin.y);
+
+    // Calendar docks alongside browse widgets on desktop widths.
+    cx.update(|w, cx| b.update(cx, |b, cx| b.command(&Command::Calendar, w, cx)));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("widget-calendar").is_some());
+    assert!(cx.debug_bounds("widget-notes").is_some());
+    assert!(cx.debug_bounds("widget-note").is_some());
+}
+
+#[gpui::test]
+fn closing_note_widget_while_editing_saves_or_blocks_on_conflict(cx: &mut TestAppContext) {
+    let (dir, b, cx) = setup(cx);
+    let path = dir.path().join("a/personal/weekly.md");
+    cx.simulate_keystrokes("ctrl-e ctrl-e");
+    cx.run_until_parked();
+    cx.simulate_input("saved ");
+    click(cx, "close-widget-note");
+    assert!(cx.debug_bounds("widget-note").is_none());
+    assert!(
+        fs::read_to_string(&path)
+            .unwrap()
+            .ends_with("saved Personal")
+    );
+
+    click(cx, "dock-widget-note");
+    cx.simulate_keystrokes("ctrl-e");
+    cx.run_until_parked();
+    cx.simulate_input("conflict ");
+    fs::write(&path, "external").unwrap();
+    click(cx, "close-widget-note");
+    assert!(cx.debug_bounds("widget-note").is_some());
+    assert_eq!(
+        b.read_with(cx, |b, _| b.session.edit.as_ref().unwrap().problem),
+        Some(Problem::Conflict)
+    );
+}

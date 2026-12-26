@@ -275,6 +275,7 @@ impl Browser {
                     }
                     Ok(warning) => {
                         s.flow = Default::default();
+                        s.workspace.replace_workflow(None);
                         s.notice = warning.or(Some("Note created."));
                         s.refresh.cancel();
                         s.refresh_again = false;

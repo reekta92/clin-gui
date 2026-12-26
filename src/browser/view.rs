@@ -3,6 +3,7 @@ use crate::preview::Block;
 mod editing;
 mod schedule;
 mod workflows;
+mod workspace;
 
 #[derive(Clone, Copy, Debug, PartialEq, Action)]
 #[action(namespace=clin, no_json)]
@@ -48,6 +49,9 @@ pub(super) enum Command {
     Filter,
     Headings,
     Folders,
+    ToggleNotes,
+    ToggleNote,
+    ResetLayout,
     Back,
     Next,
     Prev,
@@ -111,9 +115,11 @@ pub fn bind(cx: &mut App) {
 
 pub(super) struct Focus {
     pub open: FocusHandle,
-    tree: FocusHandle,
+    pub(super) tree: FocusHandle,
     pub(super) notes: FocusHandle,
     pub(super) reader: FocusHandle,
+    pub(super) workflow: FocusHandle,
+    pub(super) recovery: FocusHandle,
 }
 
 impl Focus {
@@ -124,6 +130,8 @@ impl Focus {
             tree: handle(),
             notes: handle(),
             reader: handle(),
+            workflow: handle(),
+            recovery: handle(),
         }
     }
 }
@@ -160,6 +168,8 @@ impl Fonts {
 #[derive(Clone, Copy)]
 struct Theme {
     fonts: Fonts,
+    canvas: Hsla,
+    titlebar: Hsla,
     paper: Hsla,
     rail: Hsla,
     ink: Hsla,
@@ -179,6 +189,8 @@ impl Theme {
         let color = |light, dark_color| rgb(if dark { dark_color } else { light }).into();
         Self {
             fonts,
+            canvas: color(0xe5e9e3, 0x111416),
+            titlebar: color(0xecefe9, 0x161a1c),
             paper: color(0xfffefa, 0x1e2224),
             rail: color(0xf1f3ee, 0x181c1e),
             ink: color(0x222e2b, 0xe7ede9),
@@ -270,16 +282,36 @@ impl Browser {
                 s.folders = false;
                 s.reading = false;
                 s.menu = None;
+                s.workspace.open(super::workspace::Widget::Notes, false);
                 input.focus(window, cx);
             }
-            Folders => {
-                s.folders = !s.folders;
-                s.menu = None;
+            ToggleNotes if s.vault.is_some() => {
+                self.toggle_widget(super::workspace::Widget::Notes, window, cx);
+                return;
+            }
+            ToggleNote if s.vault.is_some() => {
+                self.toggle_widget(super::workspace::Widget::Note, window, cx);
+                return;
+            }
+            ResetLayout if s.vault.is_some() => {
+                s.workspace.reset();
+                s.folders = false;
                 s.reading = false;
-                if s.folders {
-                    self.focus.tree.focus(window, cx)
+                self.focus.notes.focus(window, cx);
+            }
+            Folders => {
+                if !s.workspace.customized && !wide(window) {
+                    s.folders = !s.folders;
+                    s.menu = None;
+                    s.reading = false;
+                    if s.folders {
+                        self.focus.tree.focus(window, cx)
+                    } else {
+                        self.focus.notes.focus(window, cx)
+                    }
                 } else {
-                    self.focus.notes.focus(window, cx)
+                    self.toggle_widget(super::workspace::Widget::Folders, window, cx);
+                    return;
                 }
             }
             Headings if s.preview.as_ref().is_some_and(|p| !p.headings.is_empty()) => {
@@ -287,6 +319,7 @@ impl Browser {
                 s.heading_scroll.scroll_to_item(0, ScrollStrategy::Top);
                 s.folders = false;
                 s.reading = true;
+                s.workspace.open(super::workspace::Widget::Note, false);
                 self.focus.reader.focus(window, cx);
             }
             Escape if s.menu.is_some() => s.menu = None,
@@ -337,6 +370,7 @@ impl Browser {
                     }
                 } else if *action == Enter && s.selected.is_some() {
                     s.reading = true;
+                    s.workspace.open(super::workspace::Widget::Note, false);
                     self.focus.reader.focus(window, cx);
                 } else if let Some(i) = next_row(*action, s.row, s.visible.len(), page) {
                     if s.edit.is_some() {
@@ -408,18 +442,40 @@ impl Browser {
         t: Theme,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
+        self.action_button(div(), label, action, t, cx)
+    }
+
+    fn flow_button(
+        &self,
+        label: &'static str,
+        action: Command,
+        t: Theme,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let focus = self.control_focus(label.into(), cx);
+        self.action_button(
+            self.follow(focus.clone()).track_focus(&focus),
+            label,
+            action,
+            t,
+            cx,
+        )
+    }
+
+    fn action_button(
+        &self,
+        control: Div,
+        label: &'static str,
+        action: Command,
+        t: Theme,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
         let owner = self.session.vault.clone();
         let selected = self.session.selected.clone();
         let revision = self.session.preview.as_ref().map(|p| p.revision.clone());
         let record = self.session.review.as_ref().map(|r| r.record.clone());
         let confirming = self.session.disclosure.is_some();
         let editor = self.session.edit.as_ref().map(|e| e.body.entity_id());
-        let control = if self.session.flow.active() {
-            let focus = self.control_focus(label.into(), cx);
-            self.follow(focus.clone()).track_focus(&focus)
-        } else {
-            div()
-        };
         control
             .id(label)
             .role(Role::Button)
@@ -481,17 +537,13 @@ impl Browser {
             .id("tree")
             .role(Role::Tree)
             .aria_label("Folders")
-            .w(px(208.))
-            .flex_none()
+            .flex_1()
+            .size_full()
             .bg(t.rail)
             .border_color(t.rail)
-            .child(
-                div()
-                    .px_4()
-                    .py_3()
-                    .text_color(t.muted)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Folders"),
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|b, _, w, cx| b.focus.tree.focus(w, cx)),
             )
             .child(
                 uniform_list(
@@ -606,11 +658,10 @@ impl Browser {
         div()
             .flex()
             .flex_col()
+            .flex_1()
+            .size_full()
             .min_w_0()
-            .border_r_1()
-            .border_color(t.edge)
-            .when(compact(w), |d| d.flex_1())
-            .when(!compact(w), |d| d.w(px(294.)).flex_none())
+            .min_h_0()
             .child(
                 div()
                     .mx_3()
@@ -652,6 +703,10 @@ impl Browser {
                         .debug_selector(|| "results".into())
                         .role(Role::ListBox)
                         .aria_label("Notes")
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|b, _, w, cx| b.focus.notes.focus(w, cx)),
+                        )
                         .when(s.visible.is_empty(), |d| {
                             d.child(div().p_4().child(message))
                         })
@@ -695,7 +750,7 @@ impl Browser {
                                                     .text_color(t.muted)
                                                     .child(n.id.clone()),
                                             )
-                                            .on_click(move |_, w, cx| {
+                                            .on_click(move |event, w, cx| {
                                                 choose.update(cx, |b, cx| {
                                                     let s = &b.session;
                                                     if !owner
@@ -715,7 +770,19 @@ impl Browser {
                                                     if b.session.edit.is_some() {
                                                         return;
                                                     }
-                                                    if compact(w) {
+                                                    if event.click_count() == 2
+                                                        && !b.session.workspace.contains(
+                                                            super::workspace::Widget::Note,
+                                                        )
+                                                    {
+                                                        b.open_widget(
+                                                            super::workspace::Widget::Note,
+                                                            w,
+                                                            cx,
+                                                        );
+                                                    } else if compact(w)
+                                                        && !b.session.workspace.customized
+                                                    {
                                                         b.session.reading = true;
                                                         b.focus.reader.focus(w, cx);
                                                     } else {
@@ -759,6 +826,7 @@ impl Browser {
             .role(Role::Document)
             .aria_label("Note preview")
             .flex_1()
+            .size_full()
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|b, _, w, cx| b.focus.reader.focus(w, cx)),
@@ -771,7 +839,7 @@ impl Browser {
                     .gap_3()
                     .border_b_1()
                     .border_color(t.edge)
-                    .when(compact(w), |d| {
+                    .when(compact(w) && !s.workspace.customized, |d| {
                         d.child(self.button("Back", Command::Back, t, cx))
                     })
                     .child(
@@ -951,41 +1019,59 @@ fn block(b: &Block, t: Theme, plain: bool, target: bool) -> AnyElement {
 
 impl Render for Browser {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !cx.has_active_drag() {
+            self.session.workspace.drop = None;
+        }
         if let Some(handle) = self.session.focus.take() {
             handle.focus(w, cx);
         }
         self.session.flow.frame = Arc::new(());
         let t = Theme::new(w, self.fonts);
+        let active = self.session.vault.is_some();
+        let solo_flow = compact(w) && self.session.flow.active();
+        let (show_tree, show_notes, show_reader) = self.visible_browse_flags(w);
+        if self.session.palette.is_some() || self.session.flow.active() {
+            // Focus belongs to the active surface, not the responsive reader panes.
+        } else if w.focused(cx).is_none() {
+            self.focus.open.focus(w, cx);
+        } else if (!show_tree && self.focus.tree.is_focused(w))
+            || (!show_reader && self.focus.reader.is_focused(w))
+            || (!show_notes
+                && (self.focus.notes.is_focused(w) || self.input.focus_handle(cx).is_focused(w)))
+        {
+            let fallback = if show_notes {
+                self.focus.notes.clone()
+            } else if show_reader {
+                self.focus.reader.clone()
+            } else if show_tree {
+                self.focus.tree.clone()
+            } else {
+                self.focus.open.clone()
+            };
+            fallback.focus(w, cx);
+        }
         let s = &self.session;
-        let active = s.vault.is_some();
         let name = s
             .vault
             .as_ref()
             .and_then(|v| v.storage.notes_dir.file_name())
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or("Clin".into());
-        let show_reader = active && (!compact(w) || s.reading);
-        let show_notes = active && (!compact(w) || !s.reading);
-        let show_tree = show_notes && (wide(w) || s.folders);
-        if s.palette.is_some() || s.flow.active() {
-            // Focus belongs to the active surface, not the responsive reader panes.
-        } else if w.focused(cx).is_none() {
-            self.focus.open.focus(w, cx);
-        } else if (!show_tree && self.focus.tree.is_focused(w))
-            || (!show_reader && self.focus.reader.is_focused(w))
-        {
-            self.focus.notes.focus(w, cx);
-        } else if !show_notes
-            && (self.focus.notes.is_focused(w) || self.input.focus_handle(cx).is_focused(w))
-        {
-            self.focus.reader.focus(w, cx);
-        }
         let warning = if s.catalog.incomplete {
             "Incomplete scan. Results may be outdated."
         } else {
             ""
         };
         let failed = s.catalog.failed.len();
+        let dock_widgets = [
+            super::workspace::Widget::Folders,
+            super::workspace::Widget::Notes,
+            super::workspace::Widget::Note,
+            super::workspace::Widget::Calendar,
+            super::workspace::Widget::Templates,
+            super::workspace::Widget::Settings,
+            super::workspace::Widget::Recovery,
+        ];
         let root = div()
             .id("browser")
             .key_context("Browser")
@@ -997,7 +1083,7 @@ impl Render for Browser {
             .bg(t.paper)
             .text_color(t.ink)
             .text_sm();
-        let root = if s.flow.active() {
+        let root = if solo_flow {
             root.child(self.workflow_view(t, w, cx))
         } else {
             root.child(
@@ -1007,53 +1093,48 @@ impl Render for Browser {
                     .items_center()
                     .gap_1()
                     .px_3()
-                    .py_2()
+                    .py_1p5()
+                    .bg(t.rail)
                     .border_b_1()
                     .border_color(t.edge)
                     .child(
                         div()
                             .min_w_0()
-                            .flex_1()
-                            .min_w(px(70.))
+                            .max_w(px(180.))
                             .truncate()
+                            .pr_2()
                             .font_weight(FontWeight::BOLD)
                             .child(name),
                     )
-                    .when(active && !wide(w) && show_notes, |d| {
-                        d.child(self.button("Folders", Command::Folders, t, cx))
+                    .when(active, |d| {
+                        d.child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_1()
+                                .flex_1()
+                                .min_w_0()
+                                .children(
+                                    dock_widgets
+                                        .into_iter()
+                                        .filter(|&widget| self.widget_available(widget))
+                                        .map(|widget| self.dock_chip(widget, t, w, cx)),
+                                ),
+                        )
+                    })
+                    .when(!active, |d| d.child(div().flex_1()))
+                    .when(active && s.workspace.customized, |d| {
+                        d.child(self.button("Reset layout", Command::ResetLayout, t, cx))
                     })
                     .child(self.button("Commands", Command::Commands, t, cx))
                     .when(active, |d| {
-                        d.child(self.button("Settings", Command::Settings, t, cx))
+                        d.child(self.button("Search", Command::Search, t, cx))
                     })
-                    .when(
-                        s.vault
-                            .as_ref()
-                            .is_some_and(|v| v.config.features.templates.is_enabled()),
-                        |d| d.child(self.button("Templates", Command::Templates, t, cx)),
-                    )
-                    .when(
-                        s.vault
-                            .as_ref()
-                            .is_some_and(|v| v.config.features.calendar.is_enabled()),
-                        |d| {
-                            d.child(if s.calendar_return.is_some() {
-                                self.button("Back to Calendar", Command::ReturnCalendar, t, cx)
-                            } else {
-                                self.button("Calendar", Command::Calendar, t, cx)
-                            })
-                        },
-                    )
-                    .child(self.button("Open folder…", Command::Open, t, cx))
                     .when(active, |d| {
                         d.child(self.button("Refresh", Command::Refresh, t, cx))
                     })
-                    .when(active, |d| {
-                        d.child(self.button("Search", Command::Search, t, cx))
-                    })
-                    .when(active && s.edit.is_none(), |d| {
-                        d.child(self.button("Recovery", Command::Review, t, cx))
-                    }),
+                    .child(self.button("Open folder…", Command::Open, t, cx)),
             )
             .when(s.created.is_some() && s.edit.is_none(), |d| {
                 d.child(self.button("Show created note", Command::ShowCreated, t, cx))
@@ -1120,34 +1201,24 @@ impl Render for Browser {
                         .child(self.button("Retry scan", Command::Refresh, t, cx)),
                 )
             })
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .w_full()
-                    .when(!active, |d| {
-                        d.items_center().justify_center().child(
+            .when(!active, |d| {
+                d.child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
                             div()
                                 .text_lg()
                                 .text_color(t.muted)
                                 .child("Open an existing folder to read saved notes."),
-                        )
-                    })
-                    .when(s.review.is_some() || s.disk.is_some(), |d| {
-                        d.child(self.recovery_view(t, cx))
-                    })
-                    .when(s.review.is_none() && s.disk.is_none(), |d| {
-                        d.when(show_tree, |d| d.child(self.folders(t, cx)))
-                            .when(show_notes, |d| d.child(self.notes(t, w, cx)))
-                            .when(show_reader && s.edit.is_none(), |d| {
-                                d.child(self.reader(t, w, cx))
-                            })
-                            .when(show_reader && s.edit.is_some(), |d| {
-                                d.child(self.editor_view(t, w, cx))
-                            })
-                    }),
-            )
+                        ),
+                )
+            })
+            .when(active, |d| d.child(self.workspace_view(t, w, cx)))
         };
         root.when(s.palette.is_some(), |d| {
             d.child(self.palette_view(t, w, cx))

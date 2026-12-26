@@ -5,6 +5,7 @@ use std::fs;
 
 mod editing;
 mod workflows;
+mod workspace;
 
 fn setup(cx: &mut TestAppContext) -> (tempfile::TempDir, Entity<Browser>, &mut VisualTestContext) {
     let dir = tempfile::tempdir().unwrap();
