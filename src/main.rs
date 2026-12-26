@@ -1,4 +1,5 @@
 mod browser;
+mod editor;
 mod filter;
 mod navigation;
 mod preview;
@@ -9,7 +10,7 @@ use gpui::{Bounds, WindowBounds, WindowOptions, prelude::*, px, size};
 use std::path::PathBuf;
 
 #[derive(Clone, Debug, Parser)]
-#[command(version, about = "Browse saved Clin notes without changing the vault")]
+#[command(version, about = "Browse, search and edit existing Clin notes")]
 struct Options {
     /// Existing Clin configuration
     #[arg(long, value_name = "FILE")]
