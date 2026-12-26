@@ -228,7 +228,7 @@ impl Edit {
             "Saved source"
         } else if self.discarding {
             "Discarding…"
-        } else if matches!(self.running, Some(Work::Save | Work::Unprotected)) {
+        } else if self.publishing() {
             "Saving…"
         } else if self.dirty {
             "Unsaved"
@@ -285,6 +285,7 @@ impl Browser {
         };
         s.disclosure = None;
         s.notice = None;
+        s.loading_hit = readonly;
         let ticket = s.entry.start();
         let work = cx.background_executor().spawn(async move {
             let result = if readonly {
@@ -322,6 +323,7 @@ impl Browser {
             }
             let _ = this.update(cx, |b, cx| {
                 b.session.entry.task = None;
+                b.session.loading_hit = false;
                 match result {
                     Ok((note, rev)) => b.install_editor(note, rev, line, readonly, cx),
                     Err(message) => {
@@ -635,6 +637,7 @@ impl Browser {
     fn finish_departure(&mut self, intent: Departure, cx: &mut Context<Self>) {
         let s = &mut self.session;
         s.entry.cancel();
+        s.loading_hit = false;
         s.read.cancel();
         s.disk = None;
         s.disclosure = None;

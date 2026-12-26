@@ -110,6 +110,7 @@ impl Browser {
                             .focus_handle(cx)
                             .is_focused(w)) =>
             {
+                s.cancel_jump();
                 s.search = None;
                 if let Some(e) = &s.edit {
                     s.reading = true;
@@ -339,7 +340,7 @@ impl Browser {
     pub(super) fn search_results(&self, t: Theme, cx: &Context<Self>) -> impl IntoElement {
         let search = self.session.search.as_ref().unwrap();
         let owner = cx.entity();
-        let mut status = search.status.clone();
+        let mut status = format!("Saved text · {}", search.status);
         if search.errors > 0 {
             status.push_str(&format!(" · {} failed", search.errors));
         }

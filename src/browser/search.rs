@@ -50,6 +50,20 @@ pub(super) struct Find {
     _watch: Subscription,
 }
 
+impl Session {
+    pub(super) fn cancel_jump(&mut self) {
+        if self.loading_hit {
+            self.entry.cancel();
+            self.loading_hit = false;
+        }
+        if let Some(e) = &mut self.edit
+            && matches!(e.departure, Some(edit::Departure::Hit(_)))
+        {
+            e.departure = None;
+        }
+    }
+}
+
 impl Browser {
     pub(super) fn find(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.session.find.is_none() {
@@ -148,6 +162,7 @@ impl Browser {
                     && field.content != search.query
                 {
                     search.query = field.content.clone();
+                    b.session.cancel_jump();
                     b.rerun(cx);
                 }
             });

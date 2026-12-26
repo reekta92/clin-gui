@@ -19,6 +19,7 @@ impl Browser {
         }
         let Some(vault) = s.vault.clone() else { return };
         s.disclosure = None;
+        s.loading_hit = false;
         s.entry.cancel();
         s.review = None;
         let ticket = s.entry.start();

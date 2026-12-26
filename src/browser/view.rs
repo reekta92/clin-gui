@@ -213,14 +213,14 @@ impl Browser {
         cx: &mut Context<Self>,
     ) {
         use Command::*;
-        if self.edit_command(*action, window, cx) {
-            return;
-        }
         let input = self.input.focus_handle(cx);
         if input.is_focused(window)
             && self.input.read(cx).marked_range.is_some()
             && *action != Escape
         {
+            return;
+        }
+        if self.edit_command(*action, window, cx) {
             return;
         }
         let s = &mut self.session;
@@ -360,6 +360,7 @@ impl Browser {
 
     fn folder(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         let s = &mut self.session;
+        s.cancel_jump();
         s.tree.cursor = i;
         s.tree.scope = s.tree.rows[i].path.clone();
         s.folders = false;
@@ -383,6 +384,9 @@ impl Browser {
         let owner = self.session.vault.clone();
         let selected = self.session.selected.clone();
         let revision = self.session.preview.as_ref().map(|p| p.revision.clone());
+        let record = self.session.review.as_ref().map(|r| r.record.clone());
+        let confirming = self.session.disclosure.is_some();
+        let editor = self.session.edit.as_ref().map(|e| e.body.entity_id());
         div()
             .id(label)
             .role(Role::Button)
@@ -410,6 +414,18 @@ impl Browser {
                         .vault
                         .as_ref()
                         .is_some_and(|v| Arc::ptr_eq(v, owner))
+                {
+                    return;
+                }
+                if record.as_ref().map(Arc::as_ptr)
+                    != this.session.review.as_ref().map(|r| Arc::as_ptr(&r.record))
+                    || editor != this.session.edit.as_ref().map(|e| e.body.entity_id())
+                {
+                    return;
+                }
+                if action == Command::Edit
+                    && (confirming != this.session.disclosure.is_some()
+                        || (confirming && label == "Edit"))
                 {
                     return;
                 }
@@ -967,16 +983,38 @@ impl Render for Browser {
                     .when(active, |d| {
                         d.child(self.button("Refresh", Command::Refresh, t, cx))
                     })
-                    .when(active,|d|d.child(self.button("Search",Command::Search,t,cx)))
-                    .when(active && s.edit.is_none(),|d|d.child(self.button("Recovery",Command::Review,t,cx))),
+                    .when(active, |d| {
+                        d.child(self.button("Search", Command::Search, t, cx))
+                    })
+                    .when(active && s.edit.is_none(), |d| {
+                        d.child(self.button("Recovery", Command::Review, t, cx))
+                    }),
             )
-            .when(s.entry.task.is_some(),|d|d.child(div().px_4().child("Checking note…")))
-            .when_some(s.notice,|d,message|d.child(div().flex().items_center().px_3()
-                .child(div().flex_1().text_color(t.warning).child(message))
-                .child(self.button("Dismiss",Command::Dismiss,t,cx))))
-            .when(s.disclosure.is_some(),|d|d.child(div().px_4().py_2().bg(t.rail)
-                .child("Edits autosave after 2 seconds. Private plaintext drafts in .clin may be applied by the terminal after you leave.")
-                .child(div().flex().child(self.button("Enable editing (Ctrl+E)",Command::Edit,t,cx)).child(self.button("Cancel",Command::Cancel,t,cx)))))
+            .when(s.entry.task.is_some(), |d| {
+                d.child(div().px_4().child("Checking note…"))
+            })
+            .when_some(s.notice, |d, message| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .px_3()
+                        .child(div().flex_1().text_color(t.warning).child(message))
+                        .child(self.button("Dismiss", Command::Dismiss, t, cx)),
+                )
+            })
+            .when(s.disclosure.is_some(), |d| {
+                let message = "Edits autosave after 2 seconds. Private plaintext drafts in .clin \
+                    may be applied by the terminal after you leave.";
+                d.child(
+                    div().px_4().py_2().bg(t.rail).child(message).child(
+                        div()
+                            .flex()
+                            .child(self.button("Enable editing (Ctrl+E)", Command::Edit, t, cx))
+                            .child(self.button("Cancel", Command::Cancel, t, cx)),
+                    ),
+                )
+            })
             .when_some(self.progress.clone(), |d, text| {
                 d.child(
                     div()
@@ -1028,12 +1066,19 @@ impl Render for Browser {
                                 .child("Open an existing folder to read saved notes."),
                         )
                     })
-                    .when(s.review.is_some() || s.disk.is_some(),|d|d.child(self.recovery_view(t,cx)))
-                    .when(s.review.is_none() && s.disk.is_none(),|d|d
-                        .when(show_tree, |d| d.child(self.folders(t, cx)))
-                        .when(show_notes, |d| d.child(self.notes(t, w, cx)))
-                        .when(show_reader && s.edit.is_none(), |d| d.child(self.reader(t, w, cx)))
-                        .when(show_reader && s.edit.is_some(),|d|d.child(self.editor_view(t,w,cx)))),
+                    .when(s.review.is_some() || s.disk.is_some(), |d| {
+                        d.child(self.recovery_view(t, cx))
+                    })
+                    .when(s.review.is_none() && s.disk.is_none(), |d| {
+                        d.when(show_tree, |d| d.child(self.folders(t, cx)))
+                            .when(show_notes, |d| d.child(self.notes(t, w, cx)))
+                            .when(show_reader && s.edit.is_none(), |d| {
+                                d.child(self.reader(t, w, cx))
+                            })
+                            .when(show_reader && s.edit.is_some(), |d| {
+                                d.child(self.editor_view(t, w, cx))
+                            })
+                    }),
             )
     }
 }

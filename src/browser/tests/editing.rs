@@ -183,6 +183,108 @@ fn provisional_input_never_reaches_draft_or_save(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn title_rename_is_metadata_only_and_filter_does_not_replace_editor(cx: &mut TestAppContext) {
+    let (dir, b, cx) = setup(cx);
+    let path = dir.path().join("a/personal/weekly.md");
+    let source =
+        "\u{feff}---\r\n# retain\r\ntitle: Old\r\ncustom: [one, two]\r\n---\r\nOriginal\r\n\r\n";
+    fs::write(&path, source).unwrap();
+    cx.simulate_keystrokes("ctrl-r");
+    cx.run_until_parked();
+    start(&b, cx);
+    cx.simulate_keystrokes("ctrl-s");
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(&path).unwrap(), source);
+    cx.simulate_keystrokes("shift-tab ctrl-a");
+    cx.simulate_input("New title");
+    cx.simulate_keystrokes("enter ctrl-end");
+    cx.simulate_input("Last");
+    let filter = b.read_with(cx, |b, _| b.input.clone());
+    cx.update(|w, cx| filter.update(cx, |f, cx| f.replace_text_in_range(None, "team", w, cx)));
+    cx.run_until_parked();
+    assert_eq!(working(&b, cx), "Original\r\n\r\nLast");
+    cx.simulate_keystrokes("ctrl-enter");
+    cx.run_until_parked();
+    let saved = fs::read_to_string(path).unwrap();
+    assert!(saved.starts_with("\u{feff}---\r\n# retain\r\n"));
+    assert!(saved.contains("custom: [one, two]\r\n"));
+    assert!(saved.ends_with("Original\r\n\r\nLast"));
+    assert_eq!(
+        clin_core::frontmatter::parse(&saved).0.title.as_deref(),
+        Some("New title")
+    );
+}
+
+#[gpui::test]
+fn undo_during_publication_checkpoints_against_the_new_baseline(cx: &mut TestAppContext) {
+    let clock = cx.executor();
+    let (dir, b, cx) = setup(cx);
+    start(&b, cx);
+    let path = dir.path().join("a/personal/weekly.md");
+    let original = fs::read_to_string(&path).unwrap();
+    cx.simulate_input("first ");
+    cx.update(|w, cx| {
+        b.update(cx, |b, cx| b.request_save(false, cx));
+        w.dispatch_event(
+            gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
+                keystroke: gpui::Keystroke::parse("ctrl-z").unwrap(),
+                is_held: false,
+                prefer_character_input: false,
+            }),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    assert_eq!(working(&b, cx), "Personal");
+    assert!(
+        fs::read_to_string(&path)
+            .unwrap()
+            .ends_with("first Personal")
+    );
+    clock.advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(path).unwrap(), original);
+}
+
+#[gpui::test]
+fn draft_failure_requires_explicit_save_and_cleanup_retry(cx: &mut TestAppContext) {
+    let clock = cx.executor();
+    let (dir, b, cx) = setup(cx);
+    let path = dir.path().join("a/personal/weekly.md");
+    let drafts = dir.path().join("a/.clin/document-recovery-v2");
+    start(&b, cx);
+    cx.simulate_input("first ");
+    clock.advance_clock(Duration::from_millis(150));
+    cx.run_until_parked();
+    let saved = drafts.with_file_name("previous");
+    fs::rename(&drafts, &saved).unwrap();
+    fs::write(&drafts, "blocked").unwrap();
+    cx.simulate_input("second ");
+    cx.simulate_keystrokes("ctrl-enter");
+    cx.run_until_parked();
+    assert_eq!(
+        b.read_with(cx, |b, _| b.session.edit.as_ref().unwrap().problem),
+        Some(Problem::Draft)
+    );
+    assert!(!fs::read_to_string(&path).unwrap().contains("first"));
+    cx.update(|w, cx| b.update(cx, |b, cx| b.command(&Command::Bypass, w, cx)));
+    cx.run_until_parked();
+    assert_eq!(
+        b.read_with(cx, |b, _| b.session.edit.as_ref().unwrap().problem),
+        Some(Problem::Cleanup)
+    );
+    let bytes = fs::read_to_string(&path).unwrap();
+    assert!(bytes.ends_with("first second Personal"));
+    fs::remove_file(&drafts).unwrap();
+    fs::rename(saved, &drafts).unwrap();
+    cx.simulate_keystrokes("ctrl-s");
+    cx.run_until_parked();
+    assert!(b.read_with(cx, |b, _| b.session.edit.is_none()));
+    assert_eq!(fs::read_to_string(path).unwrap(), bytes);
+    assert_eq!(fs::read_dir(drafts).unwrap().count(), 0);
+}
+
+#[gpui::test]
 fn refresh_reloads_clean_source_but_keeps_dirty_input(cx: &mut TestAppContext) {
     let (dir, b, cx) = setup(cx);
     let path = dir.path().join("a/personal/weekly.md");

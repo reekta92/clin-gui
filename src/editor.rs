@@ -17,6 +17,9 @@ pub struct Field {
     reveal: bool,
 }
 
+#[cfg(test)]
+mod tests;
+
 impl Focusable for Field {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()

@@ -44,6 +44,7 @@ struct Session {
     disclosure: Option<(String, String)>,
     notice: Option<&'static str>,
     entry: Job,
+    loading_hit: bool,
     focus: Option<FocusHandle>,
     source_line: Option<usize>,
     return_line: Option<(String, usize)>,
@@ -112,6 +113,7 @@ impl Browser {
         cx.observe(&input, |this, input, cx| {
             let field = input.read(cx);
             if field.marked_range.is_none() && field.content != this.session.query {
+                this.session.cancel_jump();
                 this.session.query = field.content.clone();
                 this.filter(cx);
             }
@@ -373,6 +375,7 @@ impl Browser {
         if s.selected != id {
             s.disclosure = None;
             if s.review.is_none() {
+                s.loading_hit = false;
                 s.entry.cancel();
             }
             s.selected = id;

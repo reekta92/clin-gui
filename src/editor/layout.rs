@@ -279,6 +279,17 @@ impl Viewport {
                 }
             }
         }
+        // Keep context above the final line, especially after Ctrl+End on a trailing newline.
+        if (self.top > 0 || self.shift.y > px(0.))
+            && let Some(last) = self.lines.last()
+            && last.next.is_none()
+        {
+            let gap = bounds.bottom() - last.origin.y - last.shape.size(self.height).height;
+            if gap > px(0.) {
+                self.shift.y -= gap;
+                self.layout(text, w);
+            }
+        }
         let selection = b.selection.range();
         if !selection.is_empty() || focused {
             for rect in self.rectangles(selection.clone()) {
