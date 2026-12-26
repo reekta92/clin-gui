@@ -1,6 +1,7 @@
 # clin-gui
 
-Read, search and edit existing [Clin](https://github.com/reekta92/clin-rs) notes in a native GPUI window.
+Read, search and edit [Clin](https://github.com/reekta92/clin-rs) notes, create notes from
+vault templates and link them to local events in a native GPUI window.
 The desktop app uses [clin-core](https://github.com/reekta92/clin-core) directly.
 No terminal client, service, or sibling checkout is required.
 
@@ -26,18 +27,21 @@ xdg-desktop-portal file chooser backend. Pass `--vault DIR` if no picker is avai
 - Without arguments, Clin reads the existing profile or core defaults.
 - `--config FILE` selects an existing Clin TOML profile. `--vault DIR` overrides its vault.
   Core expands configured and command-line paths; picker paths are literal.
-- A failed switch leaves the current vault open. Reopen to reload configuration.
+- A failed switch leaves the current vault open. Use **Settings → Reload profile** to
+  pick up external configuration changes. Refresh only rereads saved data.
 - Only public Markdown and text files admitted by the profile are listed. Configured sorting,
   pinned rows, skipped directories and the outline setting come from core.
 - Browsing and searching do not initialize or write to the vault. No startup migrations,
   draft replay, vault registration or persistent catalog. Refresh reads saved files.
-  **Edit** and **Recovery** explicitly enable coordinated operations.
+  Editing, recovery, creating notes, saving events and changing links can write to the
+  vault. Applying settings writes to the shared profile.
 
 ## Controls
 
 | Key | Action |
 | --- | --- |
 | Ctrl+O / Ctrl+R / Ctrl+Q | Open folder / refresh / quit |
+| Ctrl+Shift+P | Open or dismiss Commands |
 | Ctrl+E | Edit the selected saved note. Confirm the first time in each vault. |
 | Ctrl+S / Ctrl+Enter | Save / finish editing and return to reading |
 | Ctrl+F | Filter title or path in the reader; find in the working body while editing |
@@ -63,6 +67,75 @@ quotes, rules and code. Links, images, HTML and embeds are inert. Tables and uns
 blocks display as source. Text files stay plain. Core rejects invalid or oversized reads
 (16 MiB limit). Large or complex previews show a labelled excerpt of at most 32 KiB.
 See [validation and limitations](docs/validation.md).
+
+## Commands and shared settings
+
+Choose **Commands** or press Ctrl+Shift+P. Type part of a command name, use Up/Down
+and Enter, or click a result. Escape closes the list without running anything. The
+query is separate from note search. Only actions available in the current context
+appear. If the profile disables or deletes `features.templates` or `features.calendar`,
+the desktop hides that feature and rejects commands for it.
+
+**Settings**, **Templates** and **Calendar** open in the same window. When leaving
+the editor, Clin finishes saving the latest text and cleaning up its draft first.
+A conflict blocks the switch. Unsaved form changes live only in memory. Tab and
+Shift+Tab move between controls. Escape backs out; confirm before discarding changes.
+
+In **Settings**, check the profile name, then select a value to cycle through its
+choices. Choose Title or Modified, ascending or descending, whether to put pinned
+notes first, soft wrap for the next editor and Sunday or Monday as the first day of
+the week. **Apply** saves changes for all clients using this profile. It can create
+a missing default profile but does not register or switch the active vault.
+
+Changes to unrelated fields merge. If another client changed the same field, compare
+the proposed value before choosing **Reload profile**. Reload discards staged changes.
+If the profile was saved but could not be activated, fix access and reload, not Apply.
+
+## Create a note from a template
+
+1. Open **Templates** or run **New note from template**. Choose an existing folder
+   and check the filename when two templates share a name.
+2. Leave the title blank to use the template, or enter a literal title. **Preview**
+   shows the destination and generated Markdown, including frontmatter. Folder
+   variables come from inherited `.clin-template.toml` files. Unknown variables stay
+   literal and trigger a warning.
+3. **Create note** writes the approved source with the preview's timestamps. The
+   preview shows at most 8 KiB; the saved source can be up to 16 MiB. If the inputs
+   changed, reload and preview again. If the path exists, change the title and
+   preview again. Clin won't overwrite it, add a suffix or create missing folders.
+4. Use **Show created note** if a filter hides the result. The note opens for
+   reading. **Edit** still requires normal consent and editor limits apply.
+
+Templates must already exist in `.clin/templates/*.toml`. This app doesn't install
+or edit templates. A writing-goals warning after creation does not mean creation failed.
+
+## Calendar and note links
+
+**Month** shows six weeks. Use arrows to move by day or week. **Agenda** covers 30
+days from the selected date; use Up/Down to select a row. Enter opens details,
+Page Up/Down changes period and **Today** returns to the current date. Escape goes
+back one level. A partial-results warning means some occurrences may be missing
+(limits: 4,096 per series and 10,000 per period). Note links load separately.
+
+- **New event** creates a local event. Use `YYYY-MM-DD` for all-day dates; the end
+  is exclusive. For example, a one-day event on June 1 ends June 2. Use
+  `YYYY-MM-DDTHH:MM` for system-local times or include an offset. An optional
+  RRULE defines recurrence. Form fields are single-line, up to 4,096 bytes each.
+- Edits and deletions affect the **entire series**. Cached remote and conflicted
+  events are read-only. There is no network sync, calendar import or export.
+- Open Calendar with a saved Markdown note selected. In event details, **Link** or
+  **Unlink** changes that note's `calendar-events` property. Only direct, public
+  Markdown paths are writable. One note can link to several events and vice versa.
+  Open a linked path to read it; **Back to Calendar** returns to the occurrence.
+- Deleting a series leaves references in notes. **Manage note events** can remove
+  missing references. Unlinking never deletes an event.
+- **Schedule note** saves the event first, then links the note. If you see **Event
+  saved; note not linked**, reload and review both targets, then use **Retry link**.
+  Do not create the event again.
+
+If another writer is busy, wait before retrying. Review pending drafts in **Recovery**.
+If a revision changed, reload and review the saved data. If a write's outcome is
+uncertain, inspect the destination before retrying.
 
 ## Editing and recovery
 
@@ -118,6 +191,13 @@ owns the controls and presentation. `src/vault.rs` calls core inspection APIs.
 New navigation actions must use `Browser::depart`, and save actions must use
 `Browser::request_save`. Never replace a live editor directly or cancel an in-flight
 publication. Core owns revisions, frontmatter, guarded persistence and recovery.
+
+`src/browser/workflow.rs` builds eligible commands and rechecks the origin and action
+on activation. Route new destinations through `Departure::Workflow` and
+`finish_departure`. Use `Browser::inspect` for cancellable reads and `Browser::publish`
+for writes that must finish before close. Calendar period and link reads have separate
+cancellation tokens. Keep approval checks with the resource: profile baseline, template
+revision and variables, event store revision, and both note and store for links.
 
 GPL-3.0-only. The filter and editor adapt GPUI 0.3.0's Apache-2.0
 [`examples/input.rs`](https://docs.rs/crate/gpui/0.3.0/source/examples/input.rs);

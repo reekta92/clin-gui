@@ -1,4 +1,121 @@
-# Phase 3 validation
+# Phase 4 validation
+
+Linux development evidence, not release sign-off. GUI `14c382a` (workflows) and
+`c5c8f84` (including workspace changes) and terminal `4c4241b1` use the same
+[clin-core a74d8f6](https://github.com/reekta92/clin-core/commit/a74d8f67085a98e01e0d947e84ee2ad073273efa).
+Keep that commit reachable. If replaced, update both lockfiles and the terminal Nix
+hash and repeat the paired checks.
+
+## Checks and interaction evidence
+
+- GUI `c5c8f84`: stable formatting and Clippy with warnings denied, 55 tests,
+  locked debug and release builds and the production dependency exclusion passed.
+  Used an independent local clone outside the workspace with offline Cargo, a
+  populated cache and shared target directory. No path overrides or terminal install.
+- Core: stable formatting and Clippy, locked Rust 1.90 tests (251 passed, one ignored)
+  and the packaged client probe passed. Terminal: `scripts/check.sh clippy test msrv`
+  and `python3 scripts/check_upstream.py ../clin-core` passed. The NAR serializer
+  reproduced the previous hash before calculating the new one. Nix was unavailable.
+- GPUI tests cover the editor-to-Calendar save barrier and conflict refusal, palette
+  composition and stale actions, profile merge and conflicts, template input changes,
+  collisions and duplicate submission. Calendar tests include a corrupt store,
+  retargeted paths, stale note and store revisions, repeated titles, many-to-many
+  links, return to an occurrence, series deletion and retrying only the failed link.
+  The connected CLI regression rejects link writes through note aliases.
+- Before the workspace changes, XTest on Xvfb exercised sorting and Monday week
+  start, a Meeting template with inherited and unknown variables, scheduling a local
+  event and opening a linked note. The connected CLI read back the event ID and the
+  same ID in `team/intro.md`. Checked views at 1280×820, 720×600 and 480×360,
+  including keyboard scrolling to offscreen form controls.
+- On `c5c8f84`, XTest at 1280×820 exercised Commands, Settings cancellation, empty
+  Templates, Calendar, Agenda, saved search and quit without a `.clin` directory.
+  A second fixture previewed a template with a typed property, inherited variable
+  and unknown placeholder, then discarded the form on quit. Both runs used 0555
+  vault directories and 0444 files, **not** a read-only mount. Inotify reported
+  no mutations under the vault, HOME or XDG config, data, state and runtime roots.
+  Bytes, modes and mtimes there matched after exit. The separate graphics/font cache
+  was excluded. Tracing the app and its threads with `strace -f` showed only Unix
+  sockets, no IPv4 or IPv6 sockets. This is not a network sandbox.
+
+## Reproduce safely
+
+Build both binaries before changing their environment. Use the disposable two-vault
+fixture under **Reproduce the reading flow** below. In a subshell, isolate **both**
+clients and disable goals before testing writes:
+
+```sh
+test -d "${root:?Create the disposable fixture first}/a/team" || exit 1
+export HOME="$root/home" XDG_CONFIG_HOME="$root/profile" XDG_DATA_HOME="$root/data"
+export XDG_CACHE_HOME="$root/cache" XDG_STATE_HOME="$root/state"
+mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME"
+printf '[features]\ngoals = "disabled"\n' > "$root/profile/config.toml"
+./target/release/clin-gui --config "$root/profile/config.toml" --vault "$root/a"
+```
+
+Check inspection before adding any templates. For a writable run, create
+`a/.clin/templates/Meeting.toml` in the fixture with the following content and put
+`team = "North"` under `[variables]` in `a/.clin-template.toml`:
+
+```toml
+name = "Meeting"
+[title]
+template = "Weekly"
+[frontmatter]
+count = 2
+[content]
+template = "{team} {date} {time} {unknown}"
+```
+
+Select `team`, preview and create `team/Weekly.md` on a case-sensitive filesystem.
+Edit the body and open Calendar
+immediately. Schedule a local event, open the linked note and go back to Calendar.
+Run the connected CLI with the same `--config` and `--vault` and compare
+`notes get team/Weekly.md --source` with `calendar events list`. Check the ID,
+not just the title. Repeat creation to check collision refusal.
+
+## Warm release measurements
+
+GUI `c5c8f84`, Rust 1.100.1, GPUI 0.3.0, Ryzen 7 7840HS, Linux x86_64, tmpfs,
+Xvfb 1280×820. One wrapped 64 KiB body, remaining notes short. XTest sent 50
+pairs of `e` and Backspace in Commands and 100 insertions at the start of the
+body, pausing 30 ms after each observed change. XGetImage polled the input area
+roughly every 2 ms. All 100 inserted characters were present on disk after quit
+at each size. Times are input to changed pixels, not GPU frame durations.
+
+| Notes | Input | p50 | p95 | Max |
+| ---: | --- | ---: | ---: | ---: |
+| 50 | Commands | 46.72 ms | 50.35 ms | 53.10 ms |
+| 50 | Editor | 45.64 ms | 51.03 ms | 52.48 ms |
+| 10,000 | Commands | 45.80 ms | 49.98 ms | 52.37 ms |
+| 10,000 | Editor | 46.26 ms | 50.33 ms | 51.95 ms |
+
+**The p95 target of less than 50 ms was missed in three of four samples.**
+One run per size is insufficient to distinguish small differences near this threshold.
+
+Three warm returns per size from Commands → Back to Calendar with an empty agenda.
+Both columns measure from Enter, not from completion of the previous column.
+Readiness was detected by matching pixels for **New event** and **Manage note events**.
+
+| Notes | Agenda usable (ms) | Note links ready (ms) |
+| ---: | --- | --- |
+| 50 | 37.91, 53.30, 45.61 | 38.03, 53.39, 45.70 |
+| 10,000 | 86.24, 50.08, 49.46 | 308.16, 306.02, 306.45 |
+
+## Remaining checks and rollback
+
+The full two-vault demo has not been repeated end-to-end with both keyboard and
+pointer on the latest workspace. The Folders title can crowd its controls when
+four panels are tiled. Recheck compact layouts, both themes, large text and 2×
+scaling. Physical X11, Wayland, real IME and screen-reader output, macOS/Windows,
+cold runs, long-running resource use and the full fault-injection matrix remain
+unverified.
+
+Stop on unexpected writes, private data exposure, stale overwrites, duplicate saves
+or lost edits. Disable the affected entry point or revert the app to a reviewed
+build. Preserve all user files, profile, calendar and recovery data. Never delete
+`.clin` or roll back a user's saved data.
+
+# Phase 3 validation (historical)
 
 Linux development evidence, not release sign-off. GUI `eb22d3a` and connected terminal
 `bb59b1a` pin [clin-core 7f263b9](https://github.com/reekta92/clin-core/commit/7f263b9eb861861e160d40304dcf647097dffc8d).
