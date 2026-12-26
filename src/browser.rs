@@ -8,12 +8,15 @@ use crate::{
 use gpui::{prelude::*, *};
 use std::{path::PathBuf, sync::Arc};
 
+mod calendar;
 mod edit;
 mod recovery;
 mod search;
+mod templates;
 #[cfg(test)]
 mod tests;
 mod view;
+mod workflow;
 pub use view::bind;
 
 // Dropping a GPUI task cancels its continuation. Tickets also invalidate in-flight
@@ -39,6 +42,10 @@ impl Job {
 #[derive(Default)]
 struct Session {
     vault: Option<Arc<Vault>>,
+    flow: workflow::Flow,
+    calendar_return: Option<calendar::Location>,
+    created: Option<String>,
+    palette: Option<workflow::Palette>,
     edit: Option<edit::Edit>,
     consent: bool,
     disclosure: Option<(String, String)>,
@@ -95,7 +102,7 @@ impl Browser {
         window.on_window_should_close(cx, move |_, cx| {
             owner
                 .update(cx, |b, cx| {
-                    if b.session.resolving {
+                    if b.session.resolving || b.guard_close(cx) {
                         return false;
                     }
                     if b.session.edit.is_some() {
@@ -137,6 +144,9 @@ impl Browser {
     }
 
     fn pick(&mut self, cx: &mut Context<Self>) {
+        if self.picker.is_some() || self.session.flow.active() {
+            return;
+        }
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -145,20 +155,26 @@ impl Browser {
         });
         self.picker = Some(cx.spawn(async move |this, cx| {
             let result = paths.await;
-            let _ = this.update(cx, |this, cx| match result {
-                Ok(Ok(Some(paths))) => {
-                    if let Some(path) = paths.into_iter().next() {
-                        this.picked = Some(path);
-                        this.scan(false, cx);
-                    }
+            let _ = this.update(cx, |this, cx| {
+                this.picker = None;
+                if this.session.flow.active() || this.session.resolving {
+                    return;
                 }
-                Ok(Ok(None)) => {}
-                _ => {
-                    this.error = Some((
-                        "Folder picker unavailable. Start Clin with --vault DIR.",
-                        view::Command::Open,
-                    ));
-                    cx.notify();
+                match result {
+                    Ok(Ok(Some(paths))) => {
+                        if let Some(path) = paths.into_iter().next() {
+                            this.picked = Some(path);
+                            this.scan(false, cx);
+                        }
+                    }
+                    Ok(Ok(None)) => {}
+                    _ => {
+                        this.error = Some((
+                            "Folder picker unavailable. Start Clin with --vault DIR.",
+                            view::Command::Open,
+                        ));
+                        cx.notify();
+                    }
                 }
             });
         }));
@@ -277,7 +293,7 @@ impl Browser {
         switch: bool,
         cx: &mut Context<Self>,
     ) {
-        if switch && self.session.resolving {
+        if switch && (self.session.resolving || self.session.flow.active()) {
             return;
         }
         if switch && self.session.edit.is_some() {
@@ -341,7 +357,7 @@ impl Browser {
                     .as_ref()
                     .and_then(|id| s.visible.iter().position(|&i| s.catalog.notes[i].id == *id))
                     .or_else(|| (!s.visible.is_empty() && !s.missing).then_some(0));
-                if s.edit.is_some() || s.search.is_some() {
+                if s.edit.is_some() || s.search.is_some() || s.flow.active() {
                     s.row = s.selected.as_ref().and_then(|id| {
                         s.visible.iter().position(|&i| s.catalog.notes[i].id == *id)
                     });

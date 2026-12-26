@@ -47,7 +47,7 @@ impl Vault {
         }))
     }
 
-    pub fn record_goals(&self, id: &str, before: &str, after: &str) -> bool {
+    pub fn record_goals(&self, id: &str, before: Option<&str>, after: &str) -> bool {
         !self.config.features.goals.is_enabled()
             || clin_core::paths::AppPaths::discover(self.config_path.clone())
                 .and_then(|paths| {
@@ -55,7 +55,7 @@ impl Vault {
                         &paths.state_path(),
                         &self.storage.notes_dir,
                         id,
-                        Some(before),
+                        before,
                         after,
                     )
                 })

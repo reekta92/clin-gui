@@ -74,6 +74,14 @@ impl TextInput {
         }
     }
 
+    pub fn filled(label: &'static str, text: &str, cx: &App) -> Self {
+        Self {
+            content: text.to_owned().into(),
+            selected_range: text.len()..text.len(),
+            ..Self::search(label, cx)
+        }
+    }
+
     pub fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.marked_range.is_some() {
             self.replace_text_in_range(None, "", window, cx);

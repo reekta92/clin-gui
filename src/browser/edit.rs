@@ -19,6 +19,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub(super) enum Departure {
     Done,
+    Workflow(view::Command),
     Back,
     Select(String),
     Switch(Arc<Vault>, Catalog),
@@ -169,7 +170,7 @@ impl Writer {
         if self.saved.body != body
             && !self
                 .vault
-                .record_goals(base.id(), base.source(), published.snapshot.source())
+                .record_goals(base.id(), Some(base.source()), published.snapshot.source())
         {
             warning = Some("Note saved; could not update writing goals.");
         }
@@ -641,6 +642,7 @@ impl Browser {
         s.read.cancel();
         s.disk = None;
         s.disclosure = None;
+        let saved_revision = s.edit.as_ref().map(|e| e.revision.clone());
         if let Some(e) = s.edit.take() {
             s.notice = e.warning;
             if matches!(intent, Departure::Done | Departure::Back) {
@@ -651,6 +653,7 @@ impl Browser {
         }
         match intent {
             Departure::Quit => cx.quit(),
+            Departure::Workflow(action) => self.enter_workflow(action, saved_revision, cx),
             Departure::Switch(v, c) => self.install(v, c, true, cx),
             Departure::Hit(hit) => self.open_editor(Some(hit), cx),
             Departure::Select(id) => {

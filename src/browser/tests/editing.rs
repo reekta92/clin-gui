@@ -127,6 +127,61 @@ fn late_input_survives_inflight_save_and_switch(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn calendar_waits_for_last_input_and_cleanup(cx: &mut TestAppContext) {
+    let (dir, b, cx) = setup(cx);
+    let path = dir.path().join("a/personal/weekly.md");
+    start(&b, cx);
+    cx.simulate_input("seven");
+    cx.update(|w, cx| {
+        b.update(cx, |b, cx| {
+            b.request_save(false, cx);
+            b.command(&Command::Calendar, w, cx);
+            let e = b.session.edit.as_ref().unwrap();
+            assert!(e.busy() && e.departure.is_some());
+            e.body
+                .update(cx, |f, cx| f.replace_text_in_range(None, "eight", w, cx));
+            b.command(&Command::Settings, w, cx);
+        })
+    });
+    cx.run_until_parked();
+    b.read_with(cx, |b, _| {
+        let s = &b.session;
+        assert!(s.edit.is_none() && s.flow.calendar.is_some());
+        assert!(
+            !s.vault
+                .as_ref()
+                .unwrap()
+                .storage
+                .pending_document_recovery()
+                .unwrap()
+        );
+    });
+    assert!(
+        fs::read_to_string(path)
+            .unwrap()
+            .ends_with("seveneightPersonal")
+    );
+}
+
+#[gpui::test]
+fn calendar_cannot_bypass_conflict(cx: &mut TestAppContext) {
+    let (dir, b, cx) = setup(cx);
+    start(&b, cx);
+    cx.simulate_input("mine");
+    fs::write(dir.path().join("a/personal/weekly.md"), "external").unwrap();
+    cx.update(|w, cx| b.update(cx, |b, cx| b.command(&Command::Calendar, w, cx)));
+    cx.run_until_parked();
+    b.read_with(cx, |b, _| {
+        assert!(b.session.flow.calendar.is_none());
+        assert_eq!(
+            b.session.edit.as_ref().unwrap().problem,
+            Some(Problem::Conflict)
+        );
+    });
+    assert_eq!(working(&b, cx), "minePersonal");
+}
+
+#[gpui::test]
 fn conflict_blocks_close_and_scoped_discard_reloads(cx: &mut TestAppContext) {
     let (dir, b, cx) = setup(cx);
     start(&b, cx);

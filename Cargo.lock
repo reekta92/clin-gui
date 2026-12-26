@@ -975,7 +975,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 [[package]]
 name = "clin-core"
 version = "0.1.0"
-source = "git+https://github.com/reekta92/clin-core?rev=7f263b9eb861861e160d40304dcf647097dffc8d#7f263b9eb861861e160d40304dcf647097dffc8d"
+source = "git+https://github.com/reekta92/clin-core?rev=a74d8f67085a98e01e0d947e84ee2ad073273efa#a74d8f67085a98e01e0d947e84ee2ad073273efa"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -1020,6 +1020,7 @@ dependencies = [
  "comrak",
  "gpui",
  "gpui_platform",
+ "jiff 0.2.46",
  "tempfile",
  "unicode-segmentation",
 ]

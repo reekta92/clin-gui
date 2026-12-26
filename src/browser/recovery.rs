@@ -75,7 +75,7 @@ impl Browser {
                 decision != Decision::Apply
                     || vault.record_goals(
                         record.id(),
-                        record.disk().unwrap_or_default(),
+                        Some(record.disk().unwrap_or_default()),
                         record.local(),
                     )
             })

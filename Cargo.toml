@@ -6,10 +6,11 @@ license = "GPL-3.0-only"
 publish = false
 
 [dependencies]
+jiff = "0.2.41"
 async-channel = "2.5"
 async-lock = "3"
 clap = { version = "4.6", features = ["derive"] }
-clin-core = { git = "https://github.com/reekta92/clin-core", rev = "7f263b9eb861861e160d40304dcf647097dffc8d" }
+clin-core = { git = "https://github.com/reekta92/clin-core", rev = "a74d8f67085a98e01e0d947e84ee2ad073273efa" }
 comrak = { version = "0.56", default-features = false }
 gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", features = ["wayland", "x11"] }

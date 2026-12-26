@@ -4,12 +4,17 @@ use gpui::{EntityInputHandler, Focusable};
 use std::fs;
 
 mod editing;
+mod workflows;
 
 fn setup(cx: &mut TestAppContext) -> (tempfile::TempDir, Entity<Browser>, &mut VisualTestContext) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let cfg = root.join("config.toml");
-    fs::write(&cfg, "[features]\ngoals = \"disabled\"\n").unwrap();
+    fs::write(
+        &cfg,
+        "[features]\ngoals = \"disabled\"\ncalendar = \"enabled\"\ntemplates = \"enabled\"\n",
+    )
+    .unwrap();
     for folder in ["a/personal", "a/team", "b/team"] {
         fs::create_dir_all(root.join(folder)).unwrap();
     }

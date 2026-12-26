@@ -1,10 +1,27 @@
 use super::*;
 use crate::preview::Block;
 mod editing;
+mod schedule;
+mod workflows;
 
 #[derive(Clone, Copy, Debug, PartialEq, Action)]
 #[action(namespace=clin, no_json)]
 pub(super) enum Command {
+    ShowCreated,
+    Commands,
+    Settings,
+    Templates,
+    Calendar,
+    Manage,
+    Today,
+    Month,
+    Agenda,
+    NewEvent,
+    EditEvent,
+    DeleteEvent,
+    Schedule,
+    ReturnCalendar,
+    Notes,
     Open,
     Refresh,
     Retry,
@@ -50,6 +67,7 @@ pub fn bind(cx: &mut App) {
     use Command::*;
     cx.bind_keys(
         [
+            ("ctrl-shift-p", Commands),
             ("ctrl-o", Open),
             ("ctrl-r", Refresh),
             ("ctrl-q", Quit),
@@ -84,7 +102,11 @@ pub fn bind(cx: &mut App) {
         ]
         .map(|(key, action)| KeyBinding::new(key, action, Some("Pane"))),
     );
-    cx.bind_keys([KeyBinding::new("enter", Enter, Some("TextInput"))]);
+    cx.bind_keys([
+        KeyBinding::new("enter", Enter, Some("TextInput")),
+        KeyBinding::new("up", Up, Some("Palette")),
+        KeyBinding::new("down", Down, Some("Palette")),
+    ]);
 }
 
 pub(super) struct Focus {
@@ -220,12 +242,17 @@ impl Browser {
         {
             return;
         }
-        if self.edit_command(*action, window, cx) {
+        if self.workflow_command(*action, window, cx) || self.edit_command(*action, window, cx) {
             return;
         }
         let s = &mut self.session;
         let page = (f32::from(window.viewport_size().height - px(150.)) / 58.).max(1.) as usize;
         match action {
+            ShowCreated if s.edit.is_none() => {
+                if let Some(id) = s.created.clone() {
+                    self.reveal(id, cx)
+                }
+            }
             Open => self.pick(cx),
             Refresh => self.refresh(cx),
             Retry => self.scan(false, cx),
@@ -919,6 +946,7 @@ impl Render for Browser {
         if let Some(handle) = self.session.focus.take() {
             handle.focus(w, cx);
         }
+        self.session.flow.frame = Arc::new(());
         let t = Theme::new(w, self.fonts);
         let s = &self.session;
         let active = s.vault.is_some();
@@ -931,7 +959,9 @@ impl Render for Browser {
         let show_reader = active && (!compact(w) || s.reading);
         let show_notes = active && (!compact(w) || !s.reading);
         let show_tree = show_notes && (wide(w) || s.folders);
-        if w.focused(cx).is_none() {
+        if s.palette.is_some() || s.flow.active() {
+            // Focus belongs to the active surface, not the responsive reader panes.
+        } else if w.focused(cx).is_none() {
             self.focus.open.focus(w, cx);
         } else if (!show_tree && self.focus.tree.is_focused(w))
             || (!show_reader && self.focus.reader.is_focused(w))
@@ -948,7 +978,7 @@ impl Render for Browser {
             ""
         };
         let failed = s.catalog.failed.len();
-        div()
+        let root = div()
             .id("browser")
             .key_context("Browser")
             .font_family(t.fonts.ui)
@@ -958,12 +988,16 @@ impl Render for Browser {
             .flex_col()
             .bg(t.paper)
             .text_color(t.ink)
-            .text_sm()
-            .child(
+            .text_sm();
+        let root = if s.flow.active() {
+            root.child(self.workflow_view(t, w, cx))
+        } else {
+            root.child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
-                    .gap_2()
+                    .gap_1()
                     .px_3()
                     .py_2()
                     .border_b_1()
@@ -979,6 +1013,28 @@ impl Render for Browser {
                     .when(active && !wide(w) && show_notes, |d| {
                         d.child(self.button("Folders", Command::Folders, t, cx))
                     })
+                    .child(self.button("Commands", Command::Commands, t, cx))
+                    .when(active, |d| {
+                        d.child(self.button("Settings", Command::Settings, t, cx))
+                    })
+                    .when(
+                        s.vault
+                            .as_ref()
+                            .is_some_and(|v| v.config.features.templates.is_enabled()),
+                        |d| d.child(self.button("Templates", Command::Templates, t, cx)),
+                    )
+                    .when(
+                        s.vault
+                            .as_ref()
+                            .is_some_and(|v| v.config.features.calendar.is_enabled()),
+                        |d| {
+                            d.child(if s.calendar_return.is_some() {
+                                self.button("Back to Calendar", Command::ReturnCalendar, t, cx)
+                            } else {
+                                self.button("Calendar", Command::Calendar, t, cx)
+                            })
+                        },
+                    )
                     .child(self.button("Open folder…", Command::Open, t, cx))
                     .when(active, |d| {
                         d.child(self.button("Refresh", Command::Refresh, t, cx))
@@ -990,6 +1046,9 @@ impl Render for Browser {
                         d.child(self.button("Recovery", Command::Review, t, cx))
                     }),
             )
+            .when(s.created.is_some() && s.edit.is_none(), |d| {
+                d.child(self.button("Show created note", Command::ShowCreated, t, cx))
+            })
             .when(s.entry.task.is_some(), |d| {
                 d.child(div().px_4().child("Checking note…"))
             })
@@ -1080,5 +1139,9 @@ impl Render for Browser {
                             })
                     }),
             )
+        };
+        root.when(s.palette.is_some(), |d| {
+            d.child(self.palette_view(t, w, cx))
+        })
     }
 }
