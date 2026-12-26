@@ -67,6 +67,13 @@ impl TextInput {
         }
     }
 
+    pub fn search(placeholder: &'static str, cx: &App) -> Self {
+        Self {
+            placeholder: placeholder.into(),
+            ..Self::new(cx)
+        }
+    }
+
     pub fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.marked_range.is_some() {
             self.replace_text_in_range(None, "", window, cx);
@@ -707,7 +714,7 @@ impl Render for TextInput {
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .id("filter")
             .role(Role::TextInput)
-            .aria_label("Filter by title or path")
+            .aria_label(self.placeholder.clone())
             .aria_value(self.content.clone())
             .overflow_hidden()
             .w_full()

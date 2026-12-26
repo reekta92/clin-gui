@@ -12,6 +12,7 @@ use std::{collections::HashSet, path::PathBuf, sync::Arc};
 pub struct Vault {
     pub storage: Storage,
     pub config: ClinConfig,
+    pub config_path: PathBuf,
 }
 
 #[derive(Default)]
@@ -42,6 +43,7 @@ impl Vault {
         Ok(Arc::new(Self {
             storage,
             config: context.config,
+            config_path: context.config_path,
         }))
     }
 

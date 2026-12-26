@@ -1,5 +1,6 @@
 use super::*;
 use crate::preview::Block;
+mod editing;
 
 #[derive(Clone, Copy, Debug, PartialEq, Action)]
 #[action(namespace=clin, no_json)]
@@ -8,6 +9,24 @@ pub(super) enum Command {
     Refresh,
     Retry,
     RetryRead,
+    Edit,
+    Save,
+    Done,
+    Search,
+    CloseSearch,
+    NextMatch,
+    PreviousMatch,
+    CloseFind,
+    Review,
+    MoreRecords,
+    Apply,
+    Clean,
+    Discard,
+    Cancel,
+    CopyLocal,
+    Disk,
+    Bypass,
+    Dismiss,
     Quit,
     Filter,
     Headings,
@@ -35,6 +54,15 @@ pub fn bind(cx: &mut App) {
             ("ctrl-r", Refresh),
             ("ctrl-q", Quit),
             ("ctrl-f", Filter),
+            ("ctrl-e", Edit),
+            ("ctrl-s", Save),
+            ("ctrl-enter", Done),
+            ("ctrl-shift-f", Search),
+            ("ctrl-shift-r", Review),
+            ("ctrl-shift-c", CopyLocal),
+            ("ctrl-shift-d", Discard),
+            ("f3", NextMatch),
+            ("shift-f3", PreviousMatch),
             ("ctrl-shift-o", Headings),
             ("tab", Next),
             ("shift-tab", Prev),
@@ -63,7 +91,7 @@ pub(super) struct Focus {
     pub open: FocusHandle,
     tree: FocusHandle,
     pub(super) notes: FocusHandle,
-    reader: FocusHandle,
+    pub(super) reader: FocusHandle,
 }
 
 impl Focus {
@@ -178,8 +206,11 @@ fn next_row(action: Command, row: Option<usize>, count: usize, page: usize) -> O
 }
 
 impl Browser {
-    fn command(&mut self, action: &Command, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn command(&mut self, action: &Command, window: &mut Window, cx: &mut Context<Self>) {
         use Command::*;
+        if self.edit_command(*action, window, cx) {
+            return;
+        }
         let input = self.input.focus_handle(cx);
         if input.is_focused(window)
             && self.input.read(cx).marked_range.is_some()
@@ -194,7 +225,7 @@ impl Browser {
             Refresh => self.refresh(cx),
             Retry => self.scan(false, cx),
             RetryRead => self.read(cx),
-            Quit => cx.quit(),
+            Quit => self.depart(edit::Departure::Quit, cx),
             Next | Prev => {
                 s.menu = None;
                 if *action == Next {
@@ -257,11 +288,31 @@ impl Browser {
                     .scroll_to_item(tree.cursor, ScrollStrategy::Nearest);
             }
             _ if self.focus.notes.is_focused(window) => {
-                if *action == Enter && s.selected.is_some() {
+                if let Some(search) = &mut s.search {
+                    if *action == Enter {
+                        let i = search.cursor;
+                        self.activate_hit(i, cx);
+                        return;
+                    }
+                    if let Some(i) = next_row(*action, Some(search.cursor), search.hits.len(), page)
+                    {
+                        search.cursor = i;
+                        search.scroll.scroll_to_item(i, ScrollStrategy::Nearest);
+                    }
+                } else if *action == Enter && s.edit.is_some() {
+                    if let Some(i) = s.row {
+                        self.select(Some(i), cx);
+                    }
+                } else if *action == Enter && s.selected.is_some() {
                     s.reading = true;
                     self.focus.reader.focus(window, cx);
                 } else if let Some(i) = next_row(*action, s.row, s.visible.len(), page) {
-                    self.select(Some(i), cx);
+                    if s.edit.is_some() {
+                        s.row = Some(i);
+                        s.notes_scroll.scroll_to_item(i, ScrollStrategy::Nearest);
+                    } else {
+                        self.select(Some(i), cx);
+                    }
                 }
             }
             _ if self.focus.reader.is_focused(window) => {
@@ -324,6 +375,9 @@ impl Browser {
         t: Theme,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
+        let owner = self.session.vault.clone();
+        let selected = self.session.selected.clone();
+        let revision = self.session.preview.as_ref().map(|p| p.revision.clone());
         div()
             .id(label)
             .role(Role::Button)
@@ -344,7 +398,24 @@ impl Browser {
             .font_weight(FontWeight::SEMIBOLD)
             .hover(move |d| d.bg(t.selected))
             .focus(move |d| d.border_color(t.accent))
-            .on_click(cx.listener(move |this, _, w, cx| this.command(&action, w, cx)))
+            .on_click(cx.listener(move |this, _, w, cx| {
+                if let Some(owner) = &owner
+                    && !this
+                        .session
+                        .vault
+                        .as_ref()
+                        .is_some_and(|v| Arc::ptr_eq(v, owner))
+                {
+                    return;
+                }
+                if action == Command::Edit
+                    && (this.session.selected != selected
+                        || this.session.preview.as_ref().map(|p| &p.revision) != revision.as_ref())
+                {
+                    return;
+                }
+                this.command(&action, w, cx)
+            }))
             .child(label)
     }
 
@@ -516,81 +587,95 @@ impl Browser {
                         }
                     )),
             )
-            .child(
-                t.pane(&self.focus.notes)
-                    .flex_1()
-                    .id("results")
-                    .debug_selector(|| "results".into())
-                    .role(Role::ListBox)
-                    .aria_label("Notes")
-                    .when(s.visible.is_empty(), |d| {
-                        d.child(div().p_4().child(message))
-                    })
-                    .child(
-                        uniform_list("notes", s.visible.len(), move |range, _, cx| {
-                            let s = &view.read(cx).session;
-                            range
-                                .map(|i| {
-                                    let n = &s.catalog.notes[s.visible[i]];
-                                    let selected = s.row == Some(i);
-                                    let id = n.id.clone();
-                                    let choose = view.clone();
-                                    div()
-                                        .id(n.id.clone())
-                                        .role(Role::ListBoxOption)
-                                        .aria_label(format!("{} {}", n.title, n.id))
-                                        .aria_selected(selected)
-                                        .when(selected, |d| d.aria_active_descendant())
-                                        .h(px(58.))
-                                        .w_full()
-                                        .py_2()
-                                        .px_3()
-                                        .border_l_2()
-                                        .border_color(t.paper)
-                                        .cursor_pointer()
-                                        .when(selected, |d| d.bg(t.selected).border_color(t.accent))
-                                        .when(!selected, |d| d.hover(move |d| d.bg(t.rail)))
-                                        .child(
-                                            div()
-                                                .truncate()
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .child(n.title.clone()),
-                                        )
-                                        .child(
-                                            div()
-                                                .truncate()
-                                                .text_sm()
-                                                .text_color(t.muted)
-                                                .child(n.id.clone()),
-                                        )
-                                        .on_click(move |_, w, cx| {
-                                            choose.update(cx, |b, cx| {
-                                                let s = &b.session;
-                                                if !s
-                                                    .visible
-                                                    .get(i)
-                                                    .is_some_and(|&j| s.catalog.notes[j].id == id)
-                                                {
-                                                    return;
-                                                }
-                                                b.session.menu = None;
-                                                b.select(Some(i), cx);
-                                                if compact(w) {
-                                                    b.session.reading = true;
-                                                    b.focus.reader.focus(w, cx);
-                                                } else {
-                                                    b.focus.notes.focus(w, cx);
-                                                }
-                                            })
-                                        })
-                                })
-                                .collect()
-                        })
-                        .track_scroll(&s.notes_scroll)
+            .when(s.search.is_some(), |d| d.child(self.search_results(t, cx)))
+            .when(s.search.is_none(), |d| {
+                d.child(
+                    t.pane(&self.focus.notes)
                         .flex_1()
-                        .w_full(),
-                    ),
-            )
+                        .id("results")
+                        .debug_selector(|| "results".into())
+                        .role(Role::ListBox)
+                        .aria_label("Notes")
+                        .when(s.visible.is_empty(), |d| {
+                            d.child(div().p_4().child(message))
+                        })
+                        .child(
+                            uniform_list("notes", s.visible.len(), move |range, _, cx| {
+                                let s = &view.read(cx).session;
+                                range
+                                    .map(|i| {
+                                        let n = &s.catalog.notes[s.visible[i]];
+                                        let selected = s.row == Some(i);
+                                        let id = n.id.clone();
+                                        let choose = view.clone();
+                                        let owner = s.vault.clone();
+                                        div()
+                                            .id(n.id.clone())
+                                            .role(Role::ListBoxOption)
+                                            .aria_label(format!("{} {}", n.title, n.id))
+                                            .aria_selected(selected)
+                                            .when(selected, |d| d.aria_active_descendant())
+                                            .h(px(58.))
+                                            .w_full()
+                                            .py_2()
+                                            .px_3()
+                                            .border_l_2()
+                                            .border_color(t.paper)
+                                            .cursor_pointer()
+                                            .when(selected, |d| {
+                                                d.bg(t.selected).border_color(t.accent)
+                                            })
+                                            .when(!selected, |d| d.hover(move |d| d.bg(t.rail)))
+                                            .child(
+                                                div()
+                                                    .truncate()
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .child(n.title.clone()),
+                                            )
+                                            .child(
+                                                div()
+                                                    .truncate()
+                                                    .text_sm()
+                                                    .text_color(t.muted)
+                                                    .child(n.id.clone()),
+                                            )
+                                            .on_click(move |_, w, cx| {
+                                                choose.update(cx, |b, cx| {
+                                                    let s = &b.session;
+                                                    if !owner
+                                                        .as_ref()
+                                                        .zip(s.vault.as_ref())
+                                                        .is_some_and(|(a, b)| Arc::ptr_eq(a, b))
+                                                    {
+                                                        return;
+                                                    }
+                                                    if !s.visible.get(i).is_some_and(|&j| {
+                                                        s.catalog.notes[j].id == id
+                                                    }) {
+                                                        return;
+                                                    }
+                                                    b.session.menu = None;
+                                                    b.select(Some(i), cx);
+                                                    if b.session.edit.is_some() {
+                                                        return;
+                                                    }
+                                                    if compact(w) {
+                                                        b.session.reading = true;
+                                                        b.focus.reader.focus(w, cx);
+                                                    } else {
+                                                        b.focus.notes.focus(w, cx);
+                                                    }
+                                                })
+                                            })
+                                    })
+                                    .collect()
+                            })
+                            .track_scroll(&s.notes_scroll)
+                            .flex_1()
+                            .w_full(),
+                        ),
+                )
+            })
     }
 
     fn reader(&self, t: Theme, w: &Window, cx: &Context<Self>) -> impl IntoElement {
@@ -664,6 +749,9 @@ impl Browser {
                             t,
                             cx,
                         ))
+                    })
+                    .when(p.is_some() && s.read.task.is_none(), |d| {
+                        d.child(self.button("Edit", Command::Edit, t, cx))
                     }),
             )
             .when(p.is_some_and(|p| p.excerpt), |d| {
@@ -807,6 +895,9 @@ fn block(b: &Block, t: Theme, plain: bool, target: bool) -> AnyElement {
 
 impl Render for Browser {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(handle) = self.session.focus.take() {
+            handle.focus(w, cx);
+        }
         let t = Theme::new(w, self.fonts);
         let s = &self.session;
         let active = s.vault.is_some();
@@ -871,8 +962,16 @@ impl Render for Browser {
                     .when(active, |d| {
                         d.child(self.button("Refresh", Command::Refresh, t, cx))
                     })
-                    .child(div().flex_none().text_color(t.muted).child("Read-only")),
+                    .when(active,|d|d.child(self.button("Search",Command::Search,t,cx)))
+                    .when(active && s.edit.is_none(),|d|d.child(self.button("Recovery",Command::Review,t,cx))),
             )
+            .when(s.entry.task.is_some(),|d|d.child(div().px_4().child("Checking note…")))
+            .when_some(s.notice,|d,message|d.child(div().flex().items_center().px_3()
+                .child(div().flex_1().text_color(t.warning).child(message))
+                .child(self.button("Dismiss",Command::Dismiss,t,cx))))
+            .when(s.disclosure.is_some(),|d|d.child(div().px_4().py_2().bg(t.rail)
+                .child("Edits autosave after 2 seconds. Private plaintext drafts in .clin may be applied by the terminal after you leave.")
+                .child(div().flex().child(self.button("Enable editing (Ctrl+E)",Command::Edit,t,cx)).child(self.button("Cancel",Command::Cancel,t,cx)))))
             .when_some(self.progress.clone(), |d, text| {
                 d.child(
                     div()
@@ -924,9 +1023,12 @@ impl Render for Browser {
                                 .child("Open an existing folder to read saved notes."),
                         )
                     })
-                    .when(show_tree, |d| d.child(self.folders(t, cx)))
-                    .when(show_notes, |d| d.child(self.notes(t, w, cx)))
-                    .when(show_reader, |d| d.child(self.reader(t, w, cx))),
+                    .when(s.review.is_some() || s.disk.is_some(),|d|d.child(self.recovery_view(t,cx)))
+                    .when(s.review.is_none() && s.disk.is_none(),|d|d
+                        .when(show_tree, |d| d.child(self.folders(t, cx)))
+                        .when(show_notes, |d| d.child(self.notes(t, w, cx)))
+                        .when(show_reader && s.edit.is_none(), |d| d.child(self.reader(t, w, cx)))
+                        .when(show_reader && s.edit.is_some(),|d|d.child(self.editor_view(t,w,cx)))),
             )
     }
 }

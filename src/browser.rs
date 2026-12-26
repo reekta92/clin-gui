@@ -8,6 +8,9 @@ use crate::{
 use gpui::{prelude::*, *};
 use std::{path::PathBuf, sync::Arc};
 
+mod edit;
+mod recovery;
+mod search;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -36,6 +39,18 @@ impl Job {
 #[derive(Default)]
 struct Session {
     vault: Option<Arc<Vault>>,
+    edit: Option<edit::Edit>,
+    consent: bool,
+    disclosure: Option<(String, String)>,
+    notice: Option<&'static str>,
+    entry: Job,
+    focus: Option<FocusHandle>,
+    source_line: Option<usize>,
+    search: Option<search::Search>,
+    find: Option<search::Find>,
+    review: Option<recovery::Review>,
+    resolving: bool,
+    disk: Option<String>,
     catalog: Arc<Catalog>,
     tree: Tree,
     query: SharedString,
@@ -74,6 +89,22 @@ pub struct Browser {
 
 impl Browser {
     pub fn new(options: Options, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let owner = cx.weak_entity();
+        window.on_window_should_close(cx, move |_, cx| {
+            owner
+                .update(cx, |b, cx| {
+                    if b.session.resolving {
+                        return false;
+                    }
+                    if b.session.edit.is_some() {
+                        b.depart(edit::Departure::Quit, cx);
+                        false
+                    } else {
+                        true
+                    }
+                })
+                .unwrap_or(true)
+        });
         let input = cx.new(|cx| TextInput::new(cx));
         let focus = view::Focus::new(cx);
         focus.open.focus(window, cx);
@@ -243,6 +274,13 @@ impl Browser {
         switch: bool,
         cx: &mut Context<Self>,
     ) {
+        if switch && self.session.resolving {
+            return;
+        }
+        if switch && self.session.edit.is_some() {
+            self.depart(edit::Departure::Switch(vault, catalog), cx);
+            return;
+        }
         if switch {
             self.session = Session {
                 refresh_again: self.session.refresh_again && self.session.vault.is_none(),
@@ -260,7 +298,9 @@ impl Browser {
         s.catalog = Arc::new(catalog);
         s.visible.clear();
         s.row = None;
-        if let Some(id) = &s.selected {
+        if s.edit.is_some() {
+            self.check_disk(false, cx);
+        } else if let Some(id) = &s.selected {
             if s.catalog.notes.iter().any(|n| n.id == *id) {
                 self.read(cx);
             } else {
@@ -298,22 +338,42 @@ impl Browser {
                     .as_ref()
                     .and_then(|id| s.visible.iter().position(|&i| s.catalog.notes[i].id == *id))
                     .or_else(|| (!s.visible.is_empty() && !s.missing).then_some(0));
-                this.select(row, cx);
+                if s.edit.is_some() || s.search.is_some() {
+                    s.row = s.selected.as_ref().and_then(|id| {
+                        s.visible.iter().position(|&i| s.catalog.notes[i].id == *id)
+                    });
+                } else {
+                    this.select(row, cx);
+                }
+                this.rerun(cx);
                 cx.notify();
             });
         }));
         cx.notify();
+        self.rerun(cx);
     }
 
     fn select(&mut self, row: Option<usize>, cx: &mut Context<Self>) {
         let s = &mut self.session;
         let id = row.map(|r| s.catalog.notes[s.visible[r]].id.clone());
+        if s.edit.is_some() {
+            if let Some(id) = id
+                && s.selected.as_ref() != Some(&id)
+            {
+                self.depart(edit::Departure::Select(id), cx);
+            }
+            return;
+        }
         s.row = row;
         if let Some(i) = row {
             s.missing = false;
             s.notes_scroll.scroll_to_item(i, ScrollStrategy::Nearest);
         }
         if s.selected != id {
+            s.disclosure = None;
+            if s.review.is_none() {
+                s.entry.cancel();
+            }
             s.selected = id;
             s.preview = None;
             s.menu = None;
@@ -322,6 +382,46 @@ impl Browser {
             self.read(cx);
         }
         cx.notify();
+    }
+
+    fn check_disk(&mut self, show: bool, cx: &mut Context<Self>) {
+        let s = &mut self.session;
+        let (Some(e), Some(id), Some(vault)) = (&s.edit, s.selected.clone(), s.vault.clone())
+        else {
+            return;
+        };
+        let revision = e.revision.clone();
+        let ticket = s.read.start();
+        let task = cx
+            .background_executor()
+            .spawn(async move { vault.storage.load_document(&id).ok() });
+        s.read.task = Some(cx.spawn(async move |this, cx| {
+            let disk = task.await;
+            if ticket.upgrade().is_none() {
+                return;
+            }
+            let _ = this.update(cx, |b, cx| {
+                let s = &mut b.session;
+                s.read.task = None;
+                let Some(e) = &mut s.edit else {
+                    return;
+                };
+                if show {
+                    s.disk = Some(disk.as_ref().map_or_else(
+                        || "File missing or unreadable".into(),
+                        |d| d.source().to_owned(),
+                    ));
+                }
+                if !e.readonly
+                    && !e.busy()
+                    && revision == e.revision
+                    && disk.is_none_or(|d| d.revision() != revision)
+                {
+                    e.problem = Some(edit::Problem::Conflict);
+                }
+                cx.notify();
+            });
+        }));
     }
 
     fn read(&mut self, cx: &mut Context<Self>) {
