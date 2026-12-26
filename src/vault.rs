@@ -47,6 +47,21 @@ impl Vault {
         }))
     }
 
+    pub fn record_goals(&self, id: &str, before: &str, after: &str) -> bool {
+        !self.config.features.goals.is_enabled()
+            || clin_core::paths::AppPaths::discover(self.config_path.clone())
+                .and_then(|paths| {
+                    clin_core::goals::record_saved_note(
+                        &paths.state_path(),
+                        &self.storage.notes_dir,
+                        id,
+                        Some(before),
+                        after,
+                    )
+                })
+                .is_ok()
+    }
+
     pub fn scan(
         self: &Arc<Self>,
         progress: &async_channel::Sender<Progress>,

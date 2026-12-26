@@ -206,7 +206,12 @@ fn next_row(action: Command, row: Option<usize>, count: usize, page: usize) -> O
 }
 
 impl Browser {
-    pub(super) fn command(&mut self, action: &Command, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn command(
+        &mut self,
+        action: &Command,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         use Command::*;
         if self.edit_command(*action, window, cx) {
             return;

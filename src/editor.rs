@@ -35,6 +35,13 @@ impl Field {
             reveal: true,
         }
     }
+    pub fn current_line(&self) -> usize {
+        1 + self.buffer.text[..self.buffer.selection.cursor]
+            .bytes()
+            .filter(|&b| b == b'\n')
+            .count()
+    }
+
     pub fn jump(&mut self, line: usize, cx: &mut Context<Self>) {
         if self.buffer.composing() {
             return;

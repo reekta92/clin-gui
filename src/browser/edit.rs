@@ -166,19 +166,10 @@ impl Writer {
         let mut warning = published
             .reconciled
             .then_some("Note saved after retrying directory sync.");
-        if self.vault.config.features.goals.is_enabled()
-            && self.saved.body != body
-            && clin_core::paths::AppPaths::discover(self.vault.config_path.clone())
-                .and_then(|paths| {
-                    clin_core::goals::record_saved_note(
-                        &paths.state_path(),
-                        &storage.notes_dir,
-                        base.id(),
-                        Some(base.source()),
-                        published.snapshot.source(),
-                    )
-                })
-                .is_err()
+        if self.saved.body != body
+            && !self
+                .vault
+                .record_goals(base.id(), base.source(), published.snapshot.source())
         {
             warning = Some("Note saved; could not update writing goals.");
         }
@@ -217,6 +208,20 @@ pub(super) struct Edit {
 impl Edit {
     pub fn composing(&self, cx: &App) -> bool {
         self.title.read(cx).buffer.composing() || self.body.read(cx).buffer.composing()
+    }
+    pub fn can_reload(&self, cx: &App) -> bool {
+        !self.readonly
+            && !self.composing(cx)
+            && !self.dirty(cx)
+            && self.problem.is_none()
+            && self.departure.is_none()
+            && self
+                .writer
+                .as_ref()
+                .is_some_and(|writer| writer.worker.is_none())
+    }
+    pub fn publishing(&self) -> bool {
+        matches!(self.running, Some(Work::Save | Work::Unprotected))
     }
     pub fn status(&self) -> &'static str {
         if self.readonly {
@@ -330,7 +335,7 @@ impl Browser {
         cx.notify();
     }
 
-    fn install_editor(
+    pub(super) fn install_editor(
         &mut self,
         note: Note,
         revision: String,
@@ -368,6 +373,7 @@ impl Browser {
             .collect();
         let s = &mut self.session;
         s.read.cancel();
+        s.missing = false;
         if s.selected.as_deref() != Some(saved.snapshot.id()) {
             s.preview = None;
             s.selected = Some(saved.snapshot.id().to_owned());
@@ -523,6 +529,7 @@ impl Browser {
                 e.writer = Some(writer);
                 e.running = None;
                 e.revision = revision;
+                let refresh_ui = work != Work::Draft || result.is_err() || e.problem.is_some();
                 let mut refresh = false;
                 match result {
                     Ok(warning) => {
@@ -547,6 +554,12 @@ impl Browser {
                             }
                         }
                     }
+                    Err(Problem::Invalid | Problem::Draft) if generation != e.generation => {
+                        e.draft_timer = None;
+                        if e.departure.is_some() {
+                            e.save = true;
+                        }
+                    }
                     Err(problem) => {
                         if e.discarding {
                             e.discarding = false;
@@ -563,21 +576,26 @@ impl Browser {
                     }
                 }
                 if refresh {
+                    this.rerun(cx);
                     this.refresh(cx);
                 }
                 this.pump(cx);
-                cx.notify();
+                if refresh_ui {
+                    cx.notify();
+                }
             });
         })
         .detach();
-        cx.notify();
+        if work != Work::Draft || e.problem.is_some() {
+            cx.notify();
+        }
     }
 
     pub(super) fn discard(&mut self, cx: &mut Context<Self>) {
         let Some(e) = &mut self.session.edit else {
             return;
         };
-        if e.busy() || e.composing(cx) {
+        if e.busy() || e.composing(cx) || e.problem.is_none() {
             return;
         }
         if !e.discard {
@@ -622,6 +640,9 @@ impl Browser {
         s.disclosure = None;
         if let Some(e) = s.edit.take() {
             s.notice = e.warning;
+            if matches!(intent, Departure::Done | Departure::Back) {
+                s.return_line = Some((e.revision, e.body.read(cx).current_line()));
+            }
             s.source_line = None;
             self.close_find();
         }

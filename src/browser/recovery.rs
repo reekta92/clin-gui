@@ -69,9 +69,16 @@ impl Browser {
         let vault = s.vault.clone().unwrap();
         let record = review.record.clone();
         s.resolving = true;
-        let task = cx
-            .background_executor()
-            .spawn(async move { vault.storage.resolve_draft(&record, decision) });
+        let task = cx.background_executor().spawn(async move {
+            vault.storage.resolve_draft(&record, decision).map(|()| {
+                decision != Decision::Apply
+                    || vault.record_goals(
+                        record.id(),
+                        record.disk().unwrap_or_default(),
+                        record.local(),
+                    )
+            })
+        });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |b, cx| {
@@ -79,7 +86,8 @@ impl Browser {
                 s.resolving = false;
                 s.review = None;
                 s.notice = Some(match result {
-                    Ok(()) => "Selected recovery record resolved.",
+                    Ok(true) => "Selected recovery record resolved.",
+                    Ok(false) => "Draft applied; could not update writing goals.",
                     Err(e) if error_code(&e) == ErrorCode::Busy => {
                         "Recovery busy. Retry after other editors close."
                     }

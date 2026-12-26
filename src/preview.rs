@@ -29,6 +29,7 @@ pub struct Heading {
 
 #[derive(Default)]
 pub struct Block {
+    pub source_line: usize,
     pub text: String,
     pub runs: Vec<(usize, Style)>,
     pub heading: u8,
@@ -115,6 +116,7 @@ impl Markdown<'_> {
         let data = node.data.borrow();
         let start = data.sourcepos.start.line;
         let mut block = Block {
+            source_line: start,
             indent,
             quote,
             ..Default::default()
@@ -226,11 +228,14 @@ impl Preview {
         } else {
             body
         };
-        for line in text.split_terminator('\n').take(MAX_BLOCKS) {
+        for (index, line) in text.split_terminator('\n').take(MAX_BLOCKS).enumerate() {
             let mut rest = line.strip_suffix('\r').unwrap_or(line);
             loop {
                 let (part, tail) = rest.split_at(rest.floor_char_boundary(MAX_LINE));
-                let mut block = Block::default();
+                let mut block = Block {
+                    source_line: index + 1,
+                    ..Default::default()
+                };
                 block.push(part, Style::default());
                 preview.blocks.push(block);
                 if tail.is_empty() {

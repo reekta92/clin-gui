@@ -46,6 +46,7 @@ struct Session {
     entry: Job,
     focus: Option<FocusHandle>,
     source_line: Option<usize>,
+    return_line: Option<(String, usize)>,
     search: Option<search::Search>,
     find: Option<search::Find>,
     review: Option<recovery::Review>,
@@ -375,6 +376,7 @@ impl Browser {
                 s.entry.cancel();
             }
             s.selected = id;
+            s.return_line = None;
             s.preview = None;
             s.menu = None;
             s.anchor = None;
@@ -391,12 +393,33 @@ impl Browser {
             return;
         };
         let revision = e.revision.clone();
+        let generation = e.generation;
+        let reload = !show && e.can_reload(cx);
         let ticket = s.read.start();
-        let task = cx
-            .background_executor()
-            .spawn(async move { vault.storage.load_document(&id).ok() });
+        let task = cx.background_executor().spawn(async move {
+            let disk = vault.storage.load_document(&id).ok();
+            let current = disk.as_ref().map(|d| d.revision());
+            let changed = current.as_ref() != Some(&revision);
+            let fresh = if reload && changed {
+                current.and_then(|rev| {
+                    let note = vault.storage.open_edit(&id, &rev).ok()?;
+                    (crate::editor::supported(&note.content, false)
+                        && crate::editor::supported(&note.title, true))
+                    .then_some((note, rev))
+                })
+            } else {
+                None
+            };
+            let text = show.then(|| {
+                disk.map_or_else(
+                    || "File missing or unreadable".into(),
+                    |d| d.source().to_owned(),
+                )
+            });
+            (revision, changed, fresh, text)
+        });
         s.read.task = Some(cx.spawn(async move |this, cx| {
-            let disk = task.await;
+            let (revision, changed, fresh, text) = task.await;
             if ticket.upgrade().is_none() {
                 return;
             }
@@ -407,17 +430,21 @@ impl Browser {
                     return;
                 };
                 if show {
-                    s.disk = Some(disk.as_ref().map_or_else(
-                        || "File missing or unreadable".into(),
-                        |d| d.source().to_owned(),
-                    ));
+                    s.disk = text;
                 }
-                if !e.readonly
-                    && !e.busy()
-                    && revision == e.revision
-                    && disk.is_none_or(|d| d.revision() != revision)
-                {
-                    e.problem = Some(edit::Problem::Conflict);
+                if changed && revision == e.revision {
+                    if e.readonly {
+                        s.notice =
+                            Some("Saved source changed. Search again to open the current version.");
+                    } else if let Some((note, rev)) = fresh
+                        && e.can_reload(cx)
+                        && e.generation == generation
+                    {
+                        b.install_editor(note, rev, None, false, cx);
+                        b.update_find(false, cx);
+                    } else if !e.publishing() {
+                        e.problem = Some(edit::Problem::Conflict);
+                    }
                 }
                 cx.notify();
             });
@@ -461,6 +488,21 @@ impl Browser {
                         .reset(preview.as_ref().map_or(0, |p| p.blocks.len()));
                     s.menu = None;
                     s.anchor = None;
+                }
+                if let Some((revision, line)) = s.return_line.take()
+                    && let Some(p) = preview.as_ref()
+                    && revision == p.revision
+                    && !p.excerpt
+                    && !p.blocks.is_empty()
+                {
+                    let index = p
+                        .blocks
+                        .partition_point(|block| block.source_line <= line)
+                        .saturating_sub(1);
+                    this.body.scroll_to(ListOffset {
+                        item_ix: index,
+                        offset_in_item: px(0.),
+                    });
                 }
                 s.read_failed = preview.is_none();
                 s.preview = preview;

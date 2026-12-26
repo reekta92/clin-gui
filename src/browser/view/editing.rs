@@ -27,7 +27,11 @@ impl Browser {
                 Clean => self.resolve(Decision::Cleanup, cx),
                 Discard => self.resolve(Decision::Discard, cx),
                 CopyLocal => {
-                    cx.write_to_clipboard(ClipboardItem::new_string(review.record.local().into()))
+                    let text = review.record.title().map_or_else(
+                        || review.record.local().to_owned(),
+                        |title| format!("{title}\n{}", review.record.local()),
+                    );
+                    cx.write_to_clipboard(ClipboardItem::new_string(text))
                 }
                 Disk => review.disk = !review.disk,
                 Next | Prev | Enter | Quit => return false,
@@ -215,14 +219,18 @@ impl Browser {
                     .when(e.readonly, |d| {
                         d.child(self.button("Edit", Command::Edit, t, cx))
                     })
-                    .when(!e.readonly, |d| {
-                        d.child(self.button(
-                            if problem.is_some() { "Retry" } else { "Save" },
-                            Command::Save,
-                            t,
-                            cx,
-                        ))
-                    })
+                    .when(
+                        !e.readonly
+                            && !matches!(problem, Some(Problem::Conflict | Problem::Uncertain)),
+                        |d| {
+                            d.child(self.button(
+                                if problem.is_some() { "Retry" } else { "Save" },
+                                Command::Save,
+                                t,
+                                cx,
+                            ))
+                        },
+                    )
                     .child(self.button("Done", Command::Done, t, cx)),
             )
             .when_some(e.warning, |d, text| {

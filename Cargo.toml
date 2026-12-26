@@ -9,7 +9,7 @@ publish = false
 async-channel = "2.5"
 async-lock = "3"
 clap = { version = "4.6", features = ["derive"] }
-clin-core = { git = "https://github.com/reekta92/clin-core", rev = "76704fdca976f051f8157327710714e47b13981c" }
+clin-core = { git = "https://github.com/reekta92/clin-core", rev = "7f263b9eb861861e160d40304dcf647097dffc8d" }
 comrak = { version = "0.56", default-features = false }
 gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", features = ["wayland", "x11"] }

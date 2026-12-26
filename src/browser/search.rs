@@ -28,6 +28,8 @@ pub(super) struct Search {
     pub status: String,
     pub generation: Arc<AtomicU64>,
     pub errors: usize,
+    pub matched: usize,
+    candidate: usize,
     pub truncated: bool,
     worker: Option<SearchWorker>,
     pending: Option<SearchRequest>,
@@ -158,6 +160,8 @@ impl Browser {
                 status: String::new(),
                 generation: Default::default(),
                 errors: 0,
+                matched: 0,
+                candidate: 0,
                 truncated: false,
                 worker: None,
                 pending: None,
@@ -182,6 +186,9 @@ impl Browser {
         let generation = search.generation.fetch_add(1, Ordering::SeqCst) + 1;
         search.cursor = 0;
         search.errors = 0;
+        search.matched = 0;
+        search.candidate = 0;
+        search.scroll.scroll_to_item(0, ScrollStrategy::Top);
         search.truncated = false;
         search.hits.clear();
         search.pending = None;
@@ -263,14 +270,20 @@ impl Browser {
                     globally_truncated,
                 }) if generation == g => {
                     for hit in hits {
-                        let title: SharedString = s
-                            .visible
+                        // Results follow candidate order. Scan the catalog once across all batches.
+                        let Some(relative) = s.visible[search.candidate..]
                             .iter()
-                            .map(|&i| &s.catalog.notes[i])
-                            .find(|n| n.id == hit.note_id.as_ref())
-                            .map(|n| n.title.clone())
-                            .unwrap_or_default()
+                            .position(|&i| s.catalog.notes[i].id == hit.note_id.as_ref())
+                        else {
+                            continue;
+                        };
+                        search.candidate += relative;
+                        let title: SharedString = s.catalog.notes[s.visible[search.candidate]]
+                            .title
+                            .clone()
                             .into();
+                        search.candidate += 1;
+                        search.matched += hit.match_count;
                         search.truncated |= hit.truncated;
                         search.hits.extend(hit.lines.into_iter().map(|line| Hit {
                             id: hit.note_id.to_string(),
@@ -284,8 +297,17 @@ impl Browser {
                     search.truncated |= globally_truncated;
                     cx.notify();
                     if finished {
-                        search.status = if search.hits.is_empty() {
-                            "No matching lines".into()
+                        search.status = if search.truncated {
+                            format!("{} shown · {} matched", search.hits.len(), search.matched)
+                        } else if search.hits.is_empty() {
+                            if search.errors > 0
+                                || s.catalog.incomplete
+                                || !s.catalog.failed.is_empty()
+                            {
+                                "No matches in readable notes".into()
+                            } else {
+                                "No matching lines".into()
+                            }
                         } else {
                             format!("{} lines", search.hits.len())
                         };
