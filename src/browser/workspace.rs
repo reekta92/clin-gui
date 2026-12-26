@@ -1,8 +1,12 @@
-use gpui::{Bounds, Pixels, Point, px};
+use gpui::{Bounds, Pixels, Point, Size, px};
 
 pub(super) const MIN_RATIO: f32 = 0.15;
 pub(super) const MAX_RATIO: f32 = 0.85;
+pub(super) const MIN_FLOAT_W: f32 = 240.;
+pub(super) const MIN_FLOAT_H: f32 = 180.;
 const EDGE_BAND: f32 = 0.28;
+const FLOAT_VISIBLE_X: f32 = 120.;
+const FLOAT_VISIBLE_Y: f32 = 36.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Widget {
@@ -256,9 +260,65 @@ impl Node {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Rect {
+    pub fn clamped(self, viewport: Size<Pixels>) -> Self {
+        let vw = f32::from(viewport.width).max(MIN_FLOAT_W);
+        let vh = f32::from(viewport.height).max(MIN_FLOAT_H);
+        let w = self.w.clamp(MIN_FLOAT_W.min(vw), vw);
+        let h = self.h.clamp(MIN_FLOAT_H.min(vh), vh);
+        let min_x = (FLOAT_VISIBLE_X - w).min(0.);
+        let max_x = (vw - FLOAT_VISIBLE_X).max(0.);
+        let x = self.x.clamp(min_x, max_x);
+        let y = self.y.clamp(0., (vh - FLOAT_VISIBLE_Y).max(0.));
+        Self { x, y, w, h }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Floating {
+    pub widget: Widget,
+    pub rect: Rect,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ResizeEdge {
+    Left,
+    Right,
+    Bottom,
+    BottomLeft,
+    BottomRight,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) enum FloatDrag {
+    Move {
+        widget: Widget,
+        start_x: f32,
+        start_y: f32,
+        start_rect: Rect,
+    },
+    Resize {
+        widget: Widget,
+        edge: ResizeEdge,
+        start_x: f32,
+        start_y: f32,
+        start_rect: Rect,
+    },
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct Workspace {
     pub root: Option<Node>,
+    pub floating: Vec<Floating>,
+    pub float_drag: Option<FloatDrag>,
     pub maximized: Option<Widget>,
     pub drop: Option<DropTarget>,
     pub customized: bool,
@@ -281,6 +341,8 @@ impl Default for Workspace {
                     second: Box::new(Node::Leaf(Widget::Note)),
                 }),
             }),
+            floating: Vec::new(),
+            float_drag: None,
             maximized: None,
             drop: None,
             customized: false,
@@ -296,12 +358,144 @@ impl Workspace {
         id
     }
 
-    pub fn contains(&self, widget: Widget) -> bool {
+    pub fn is_tiled(&self, widget: Widget) -> bool {
         self.root.as_ref().is_some_and(|n| n.contains(widget))
     }
 
-    pub fn count(&self) -> usize {
+    pub fn is_floating(&self, widget: Widget) -> bool {
+        self.floating.iter().any(|f| f.widget == widget)
+    }
+
+    pub fn floating_rect(&self, widget: Widget) -> Option<Rect> {
+        self.floating
+            .iter()
+            .find(|f| f.widget == widget)
+            .map(|f| f.rect)
+    }
+
+    pub fn contains(&self, widget: Widget) -> bool {
+        self.is_tiled(widget) || self.is_floating(widget)
+    }
+
+    pub fn tiled_count(&self) -> usize {
         self.root.as_ref().map_or(0, Node::count)
+    }
+
+    pub fn count(&self) -> usize {
+        self.tiled_count() + self.floating.len()
+    }
+
+    pub fn float(&mut self, widget: Widget, viewport: Size<Pixels>) -> bool {
+        if self.is_floating(widget) {
+            self.raise(widget);
+            return false;
+        }
+        self.customized = true;
+        if self.maximized == Some(widget) {
+            self.maximized = None;
+        }
+        self.root = self.root.take().and_then(|n| n.remove(widget));
+        let vw = f32::from(viewport.width).max(320.);
+        let vh = f32::from(viewport.height).max(240.);
+        let w = (vw * 0.48)
+            .clamp(280., 560.)
+            .min((vw - 24.).max(MIN_FLOAT_W));
+        let h = (vh * 0.64)
+            .clamp(220., 480.)
+            .min((vh - 24.).max(MIN_FLOAT_H));
+        let cascade = (self.floating.len() % 6) as f32 * 28.;
+        let x = ((vw - w) * 0.5 + cascade).clamp(12., (vw - w - 12.).max(12.));
+        let y = ((vh - h) * 0.45 + cascade).clamp(12., (vh - h - 12.).max(12.));
+        self.floating.push(Floating {
+            widget,
+            rect: Rect { x, y, w, h }.clamped(viewport),
+        });
+        true
+    }
+
+    pub fn unfloat(&mut self, widget: Widget) -> bool {
+        let Some(pos) = self.floating.iter().position(|f| f.widget == widget) else {
+            return false;
+        };
+        self.floating.remove(pos);
+        self.open(widget, true);
+        true
+    }
+
+    pub fn raise(&mut self, widget: Widget) -> bool {
+        let Some(pos) = self.floating.iter().position(|f| f.widget == widget) else {
+            return false;
+        };
+        if pos + 1 == self.floating.len() {
+            return false;
+        }
+        let item = self.floating.remove(pos);
+        self.floating.push(item);
+        true
+    }
+
+    pub fn move_floating(
+        &mut self,
+        widget: Widget,
+        x: f32,
+        y: f32,
+        viewport: Size<Pixels>,
+    ) -> bool {
+        let Some(item) = self.floating.iter_mut().find(|f| f.widget == widget) else {
+            return false;
+        };
+        let next = Rect { x, y, ..item.rect }.clamped(viewport);
+        if item.rect == next {
+            return false;
+        }
+        item.rect = next;
+        true
+    }
+
+    pub fn resize_floating(
+        &mut self,
+        widget: Widget,
+        edge: ResizeEdge,
+        start_rect: Rect,
+        dx: f32,
+        dy: f32,
+        viewport: Size<Pixels>,
+    ) -> bool {
+        let Some(item) = self.floating.iter_mut().find(|f| f.widget == widget) else {
+            return false;
+        };
+        let vw = f32::from(viewport.width).max(MIN_FLOAT_W);
+        let vh = f32::from(viewport.height).max(MIN_FLOAT_H);
+        let mut rect = start_rect;
+        match edge {
+            ResizeEdge::Right => {
+                rect.w = (start_rect.w + dx).clamp(MIN_FLOAT_W, vw);
+            }
+            ResizeEdge::Bottom => {
+                rect.h = (start_rect.h + dy).clamp(MIN_FLOAT_H, vh);
+            }
+            ResizeEdge::BottomRight => {
+                rect.w = (start_rect.w + dx).clamp(MIN_FLOAT_W, vw);
+                rect.h = (start_rect.h + dy).clamp(MIN_FLOAT_H, vh);
+            }
+            ResizeEdge::Left => {
+                let right = start_rect.x + start_rect.w;
+                rect.w = (start_rect.w - dx).clamp(MIN_FLOAT_W, vw);
+                rect.x = right - rect.w;
+            }
+            ResizeEdge::BottomLeft => {
+                let right = start_rect.x + start_rect.w;
+                rect.w = (start_rect.w - dx).clamp(MIN_FLOAT_W, vw);
+                rect.x = right - rect.w;
+                rect.h = (start_rect.h + dy).clamp(MIN_FLOAT_H, vh);
+            }
+        }
+        let next = rect.clamped(viewport);
+        if item.rect == next {
+            return false;
+        }
+        item.rect = next;
+        true
     }
 
     pub fn open(&mut self, widget: Widget, user: bool) {
@@ -311,7 +505,11 @@ impl Workspace {
         if self.maximized.is_some_and(|w| w != widget) {
             self.maximized = None;
         }
-        if self.contains(widget) {
+        if self.is_floating(widget) {
+            self.raise(widget);
+            return;
+        }
+        if self.is_tiled(widget) {
             return;
         }
         match self.root.take() {
@@ -372,6 +570,7 @@ impl Workspace {
         if self.maximized == Some(widget) {
             self.maximized = None;
         }
+        self.floating.retain(|f| f.widget != widget);
         self.root = self.root.take().and_then(|n| n.remove(widget));
         if self.count() <= 1 {
             self.maximized = None;
@@ -386,6 +585,7 @@ impl Workspace {
         }
         self.customized = true;
         self.maximized = None;
+        self.floating.retain(|f| f.widget != widget);
         match target {
             None => {
                 let existing = self.root.take().and_then(|n| n.remove(widget));
@@ -412,10 +612,10 @@ impl Workspace {
                 true
             }
             Some(dest) => {
-                if !self.contains(dest) {
+                if !self.is_tiled(dest) {
                     return false;
                 }
-                if zone == Zone::Center && self.contains(widget) {
+                if zone == Zone::Center && self.is_tiled(widget) {
                     if let Some(root) = &mut self.root {
                         root.swap(widget, dest);
                     }
@@ -461,9 +661,12 @@ impl Workspace {
                 if self.maximized.is_some_and(|m| m != new) {
                     self.maximized = None;
                 }
+                self.raise(new);
             }
             (Some(old), Some(new)) => {
-                if let Some(root) = &mut self.root {
+                if let Some(item) = self.floating.iter_mut().find(|f| f.widget == old) {
+                    item.widget = new;
+                } else if let Some(root) = &mut self.root {
                     root.replace_leaf(old, new);
                 }
                 if self.maximized == Some(old) {
@@ -609,5 +812,35 @@ mod tests {
         assert_eq!(ws.root, None);
         assert!(ws.dock(Widget::Notes, None, Zone::Center));
         assert_eq!(ws.root, Some(Node::Leaf(Widget::Notes)));
+    }
+
+    #[test]
+    fn float_move_resize_raise_and_dock_back() {
+        let vp = size(px(1200.), px(740.));
+        let mut ws = Workspace::default();
+        assert!(ws.float(Widget::Note, vp));
+        assert!(ws.is_floating(Widget::Note));
+        assert!(!ws.is_tiled(Widget::Note));
+        assert_eq!(ws.tiled_count(), 2);
+        assert_eq!(ws.count(), 3);
+
+        let before = ws.floating_rect(Widget::Note).unwrap();
+        assert!(ws.move_floating(Widget::Note, 80., 60., vp));
+        let moved = ws.floating_rect(Widget::Note).unwrap();
+        assert_eq!((moved.x, moved.y), (80., 60.));
+        assert_eq!((moved.w, moved.h), (before.w, before.h));
+
+        assert!(ws.resize_floating(Widget::Note, ResizeEdge::BottomRight, moved, 90., 70., vp));
+        let resized = ws.floating_rect(Widget::Note).unwrap();
+        assert_eq!((resized.w, resized.h), (moved.w + 90., moved.h + 70.));
+
+        assert!(ws.float(Widget::Folders, vp));
+        assert_eq!(ws.floating.last().unwrap().widget, Widget::Folders);
+        assert!(ws.raise(Widget::Note));
+        assert_eq!(ws.floating.last().unwrap().widget, Widget::Note);
+
+        assert!(ws.unfloat(Widget::Note));
+        assert!(!ws.is_floating(Widget::Note));
+        assert!(ws.is_tiled(Widget::Note));
     }
 }

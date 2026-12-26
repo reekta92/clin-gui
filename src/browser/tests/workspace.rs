@@ -178,3 +178,72 @@ fn closing_note_widget_while_editing_saves_or_blocks_on_conflict(cx: &mut TestAp
         Some(Problem::Conflict)
     );
 }
+
+#[gpui::test]
+fn titlebar_button_floats_moves_resizes_raises_and_docks_popup(cx: &mut TestAppContext) {
+    let (_dir, b, cx) = setup(cx);
+    click(cx, "close-widget-folders");
+
+    // Floating Note leaves Notes filling 100% of the tiled workspace behind it.
+    click(cx, "float-widget-note");
+    let ws = cx.debug_bounds("workspace").unwrap();
+    let notes = cx.debug_bounds("widget-notes").unwrap();
+    let popup = cx.debug_bounds("popup-widget-note").unwrap();
+    assert!((f32::from(ws.size.width) - f32::from(notes.size.width) - 12.).abs() < 2.);
+    assert!(popup.size.width < ws.size.width);
+
+    // Dragging the floating titlebar moves the popup freely.
+    let titlebar = cx.debug_bounds("titlebar-widget-note").unwrap();
+    drag(
+        cx,
+        titlebar.center(),
+        point(
+            titlebar.center().x - px(140.),
+            titlebar.center().y - px(60.),
+        ),
+    );
+    let moved = cx.debug_bounds("popup-widget-note").unwrap();
+    assert!(moved.origin.x < popup.origin.x - px(100.));
+    assert!(moved.origin.y < popup.origin.y - px(40.));
+
+    // Dragging the bottom-right corner resizes the popup.
+    let corner = cx.debug_bounds("resize-widget-note").unwrap();
+    drag(
+        cx,
+        corner.center(),
+        point(corner.center().x + px(90.), corner.center().y + px(70.)),
+    );
+    let resized = cx.debug_bounds("popup-widget-note").unwrap();
+    assert!(resized.size.width > moved.size.width + px(60.));
+    assert!(resized.size.height > moved.size.height + px(40.));
+
+    // Floating a second section stacks it on top; clicking Note raises Note back to front.
+    click(cx, "float-widget-notes");
+    assert_eq!(
+        b.read_with(cx, |b, _| b
+            .session
+            .workspace
+            .floating
+            .last()
+            .unwrap()
+            .widget),
+        crate::browser::workspace::Widget::Notes
+    );
+    click(cx, "titlebar-widget-note");
+    assert_eq!(
+        b.read_with(cx, |b, _| b
+            .session
+            .workspace
+            .floating
+            .last()
+            .unwrap()
+            .widget),
+        crate::browser::workspace::Widget::Note
+    );
+
+    // Clicking the titlebar float/dock button again docks Note back into the tiling layout.
+    click(cx, "float-widget-note");
+    assert!(cx.debug_bounds("popup-widget-note").is_none());
+    assert!(cx.debug_bounds("widget-note").is_some());
+    assert!(cx.debug_bounds("popup-widget-notes").is_some());
+}

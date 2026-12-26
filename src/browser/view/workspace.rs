@@ -1,7 +1,7 @@
 use super::*;
 use crate::browser::{
     workflow::Confirm,
-    workspace::{Axis, DropTarget, Node, Widget, Zone},
+    workspace::{Axis, DropTarget, FloatDrag, Floating, Node, ResizeEdge, Widget, Zone},
 };
 
 #[derive(Clone, Copy)]
@@ -12,6 +12,15 @@ struct WidgetDrag {
 
 #[derive(Clone, Copy)]
 struct SplitResize(u64);
+
+#[derive(Clone, Copy)]
+struct FloatMove(Widget);
+
+#[derive(Clone, Copy)]
+struct FloatResize {
+    widget: Widget,
+    edge: ResizeEdge,
+}
 
 struct DragGhost {
     label: &'static str,
@@ -61,6 +70,45 @@ fn grip_dots(color: Hsla) -> Div {
         .gap(px(2.))
         .child(col())
         .child(col())
+}
+
+fn float_glyph(floating: bool, color: Hsla, accent: Hsla) -> Div {
+    if floating {
+        // Dock-in glyph: split window grid.
+        div()
+            .size(px(10.))
+            .border_1()
+            .border_color(accent)
+            .rounded(px(1.5))
+            .flex()
+            .child(div().w(px(4.)).h_full().border_r_1().border_color(accent))
+    } else {
+        // Pop-out glyph: detached elevated popup over frame.
+        div()
+            .relative()
+            .size(px(10.))
+            .child(
+                div()
+                    .absolute()
+                    .bottom_0()
+                    .left_0()
+                    .size(px(7.))
+                    .border_1()
+                    .border_color(color.opacity(0.65))
+                    .rounded(px(1.)),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .right_0()
+                    .size(px(7.))
+                    .border_1()
+                    .border_t_2()
+                    .border_color(color)
+                    .rounded(px(1.)),
+            )
+    }
 }
 
 fn maximize_glyph(maximized: bool, color: Hsla, accent: Hsla) -> Div {
@@ -307,6 +355,7 @@ impl Browser {
                     {
                         self.session.workspace.maximized = None;
                     }
+                    self.session.workspace.raise(widget);
                     self.focus.workflow.focus(w, cx);
                     cx.notify();
                     return;
@@ -332,6 +381,7 @@ impl Browser {
             Widget::Recovery => {
                 if self.session.review.is_some() || self.session.disk.is_some() {
                     self.session.workspace.sync_recovery(true);
+                    self.session.workspace.raise(Widget::Recovery);
                     self.focus.recovery.focus(w, cx);
                     cx.notify();
                 } else {
@@ -339,6 +389,26 @@ impl Browser {
                 }
             }
         }
+    }
+
+    fn workspace_viewport(w: &Window) -> Size<Pixels> {
+        let vp = w.viewport_size();
+        size(vp.width, (vp.height - px(44.)).max(px(240.)))
+    }
+
+    pub(super) fn toggle_float(&mut self, widget: Widget, w: &mut Window, cx: &mut Context<Self>) {
+        if self.session.resolving || self.session.flow.writing {
+            return;
+        }
+        if self.session.workspace.is_floating(widget) {
+            self.session.workspace.unfloat(widget);
+        } else {
+            self.session
+                .workspace
+                .float(widget, Self::workspace_viewport(w));
+        }
+        self.focus_widget(widget, w, cx);
+        cx.notify();
     }
 
     pub(super) fn toggle_widget(&mut self, widget: Widget, w: &mut Window, cx: &mut Context<Self>) {
@@ -645,6 +715,7 @@ impl Browser {
     fn widget_window(
         &self,
         widget: Widget,
+        floating: bool,
         t: Theme,
         w: &Window,
         cx: &Context<Self>,
@@ -652,13 +723,12 @@ impl Browser {
         let (title, subtitle, warn) = self.widget_meta(widget);
         let focused = self.widget_focused(widget, w, cx);
         let maximized = self.session.workspace.maximized == Some(widget);
-        let show_max = self.session.workspace.count() > 1 || maximized;
+        let show_max = !floating && (self.session.workspace.count() > 1 || maximized);
         let drag = WidgetDrag {
             widget,
             label: title,
         };
-        let drop = cx
-            .has_active_drag()
+        let drop = (!floating && cx.has_active_drag())
             .then_some(self.session.workspace.drop)
             .flatten()
             .filter(|d| d.target == Some(widget));
@@ -668,6 +738,80 @@ impl Browser {
             t.accent
         } else {
             t.muted.opacity(0.45)
+        };
+        let view = cx.entity();
+        let titlebar = div()
+            .id(("titlebar", widget as usize))
+            .debug_selector(move || format!("titlebar-{}", widget.id()))
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .items_center()
+            .gap_2()
+            .cursor(CursorStyle::OpenHand)
+            .on_click(cx.listener(move |b, event: &ClickEvent, w, cx| {
+                if floating {
+                    b.session.workspace.raise(widget);
+                }
+                if event.click_count() == 2 {
+                    if floating {
+                        b.toggle_float(widget, w, cx);
+                        return;
+                    }
+                    b.session.workspace.toggle_maximize(widget);
+                }
+                b.focus_widget(widget, w, cx);
+                cx.notify();
+            }))
+            .child(grip_dots(t.muted.opacity(0.65)))
+            .child(div().size(px(6.)).flex_none().rounded_full().bg(dot_color))
+            .child(
+                div()
+                    .flex_none()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(t.ink)
+                    .child(title),
+            )
+            .when(!subtitle.is_empty(), |d| {
+                d.child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_xs()
+                        .text_color(if warn { t.warning } else { t.muted })
+                        .child(subtitle),
+                )
+            });
+        let titlebar = if floating {
+            titlebar.on_drag(FloatMove(widget), move |_, _, window, cx| {
+                let pos = window.mouse_position();
+                view.update(cx, |b, cx| {
+                    b.session.workspace.raise(widget);
+                    if let Some(start_rect) = b.session.workspace.floating_rect(widget) {
+                        b.session.workspace.float_drag = Some(FloatDrag::Move {
+                            widget,
+                            start_x: f32::from(pos.x),
+                            start_y: f32::from(pos.y),
+                            start_rect,
+                        });
+                    }
+                    cx.notify();
+                });
+                cx.new(|_| EmptyView)
+            })
+        } else {
+            titlebar.on_drag(drag, move |drag, _, _, cx| {
+                cx.new(|_| DragGhost {
+                    label: drag.label,
+                    bg: t.paper,
+                    border: t.accent,
+                    ink: t.ink,
+                    accent: t.accent,
+                    font: t.fonts.ui,
+                })
+            })
         };
 
         div()
@@ -684,35 +828,38 @@ impl Browser {
             .bg(t.paper)
             .border_1()
             .border_color(if focused { t.accent } else { t.edge })
+            .when(floating, |d| d.shadow_xl())
             .overflow_hidden()
-            .on_drag_move::<WidgetDrag>(cx.listener(
-                move |b, event: &DragMoveEvent<WidgetDrag>, _, cx| {
-                    if b.session.workspace.drop.is_some_and(|d| d.target.is_none())
-                        && b.session.workspace.root.is_some()
-                    {
-                        return;
-                    }
-                    if event.bounds.contains(&event.event.position) {
-                        let dragged = event.drag(cx).widget;
-                        let next = (dragged != widget).then(|| {
-                            let open = b.session.workspace.contains(dragged);
-                            let mut zone = Zone::from_point(event.bounds, event.event.position);
-                            if zone == Zone::Center && !open {
-                                zone = Zone::Right;
-                            }
-                            DropTarget {
-                                target: Some(widget),
-                                zone,
-                                swap: zone == Zone::Center && open,
-                            }
-                        });
-                        if b.session.workspace.drop != next {
-                            b.session.workspace.drop = next;
-                            cx.notify();
+            .when(!floating, |d| {
+                d.on_drag_move::<WidgetDrag>(cx.listener(
+                    move |b, event: &DragMoveEvent<WidgetDrag>, _, cx| {
+                        if b.session.workspace.drop.is_some_and(|d| d.target.is_none())
+                            && b.session.workspace.root.is_some()
+                        {
+                            return;
                         }
-                    }
-                },
-            ))
+                        if event.bounds.contains(&event.event.position) {
+                            let dragged = event.drag(cx).widget;
+                            let next = (dragged != widget).then(|| {
+                                let open = b.session.workspace.is_tiled(dragged);
+                                let mut zone = Zone::from_point(event.bounds, event.event.position);
+                                if zone == Zone::Center && !open {
+                                    zone = Zone::Right;
+                                }
+                                DropTarget {
+                                    target: Some(widget),
+                                    zone,
+                                    swap: zone == Zone::Center && open,
+                                }
+                            });
+                            if b.session.workspace.drop != next {
+                                b.session.workspace.drop = next;
+                                cx.notify();
+                            }
+                        }
+                    },
+                ))
+            })
             .child(
                 div()
                     .h(px(30.))
@@ -724,54 +871,30 @@ impl Browser {
                     .bg(if focused { t.selected } else { t.titlebar })
                     .border_b_1()
                     .border_color(t.edge)
+                    .child(titlebar)
                     .child(
                         div()
-                            .id(("titlebar", widget as usize))
-                            .debug_selector(move || format!("titlebar-{}", widget.id()))
-                            .flex_1()
-                            .min_w_0()
-                            .h_full()
+                            .id(("float", widget as usize))
+                            .debug_selector(move || format!("float-{}", widget.id()))
+                            .role(Role::Button)
+                            .aria_label(if floating {
+                                format!("Dock {title}")
+                            } else {
+                                format!("Float {title}")
+                            })
+                            .cursor_pointer()
+                            .flex_none()
+                            .size(px(22.))
+                            .rounded_sm()
                             .flex()
                             .items_center()
-                            .gap_2()
-                            .cursor(CursorStyle::OpenHand)
-                            .on_drag(drag, move |drag, _, _, cx| {
-                                cx.new(|_| DragGhost {
-                                    label: drag.label,
-                                    bg: t.paper,
-                                    border: t.accent,
-                                    ink: t.ink,
-                                    accent: t.accent,
-                                    font: t.fonts.ui,
-                                })
-                            })
-                            .on_click(cx.listener(move |b, event: &ClickEvent, w, cx| {
-                                if event.click_count() == 2 {
-                                    b.session.workspace.toggle_maximize(widget);
-                                }
-                                b.focus_widget(widget, w, cx);
-                                cx.notify();
+                            .justify_center()
+                            .hover(move |d| d.bg(t.paper))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |b, _, w, cx| {
+                                b.toggle_float(widget, w, cx);
                             }))
-                            .child(grip_dots(t.muted.opacity(0.65)))
-                            .child(div().size(px(6.)).flex_none().rounded_full().bg(dot_color))
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(t.ink)
-                                    .child(title),
-                            )
-                            .when(!subtitle.is_empty(), |d| {
-                                d.child(
-                                    div()
-                                        .min_w_0()
-                                        .truncate()
-                                        .text_xs()
-                                        .text_color(if warn { t.warning } else { t.muted })
-                                        .child(subtitle),
-                                )
-                            }),
+                            .child(float_glyph(floating, t.muted, t.accent)),
                     )
                     .when(show_max, |d| {
                         d.child(
@@ -840,6 +963,112 @@ impl Browser {
             .into_any_element()
     }
 
+    fn floating_window(
+        &self,
+        item: Floating,
+        t: Theme,
+        w: &Window,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let widget = item.widget;
+        let rect = item.rect.clamped(Self::workspace_viewport(w));
+        let resize_handle = |edge: ResizeEdge, tag: &'static str| {
+            let view = cx.entity();
+            div()
+                .id((tag, widget as usize))
+                .absolute()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_drag(FloatResize { widget, edge }, move |_, _, window, cx| {
+                    let pos = window.mouse_position();
+                    view.update(cx, |b, cx| {
+                        b.session.workspace.raise(widget);
+                        if let Some(start_rect) = b.session.workspace.floating_rect(widget) {
+                            b.session.workspace.float_drag = Some(FloatDrag::Resize {
+                                widget,
+                                edge,
+                                start_x: f32::from(pos.x),
+                                start_y: f32::from(pos.y),
+                                start_rect,
+                            });
+                        }
+                        cx.notify();
+                    });
+                    cx.new(|_| EmptyView)
+                })
+        };
+        div()
+            .id(("popup", widget as usize))
+            .debug_selector(move || format!("popup-{}", widget.id()))
+            .absolute()
+            .left(px(rect.x))
+            .top(px(rect.y))
+            .w(px(rect.w))
+            .h(px(rect.h))
+            .flex()
+            .occlude()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |b, _, _, cx| {
+                    if b.session.workspace.raise(widget) {
+                        cx.notify();
+                    }
+                }),
+            )
+            .child(self.widget_window(widget, true, t, w, cx))
+            .child(
+                resize_handle(ResizeEdge::Left, "resize-l")
+                    .left_0()
+                    .top(px(30.))
+                    .bottom(px(12.))
+                    .w(px(5.))
+                    .cursor_col_resize(),
+            )
+            .child(
+                resize_handle(ResizeEdge::Right, "resize-r")
+                    .right_0()
+                    .top(px(30.))
+                    .bottom(px(12.))
+                    .w(px(5.))
+                    .cursor_col_resize(),
+            )
+            .child(
+                resize_handle(ResizeEdge::Bottom, "resize-b")
+                    .left(px(12.))
+                    .right(px(12.))
+                    .bottom_0()
+                    .h(px(5.))
+                    .cursor_row_resize(),
+            )
+            .child(
+                resize_handle(ResizeEdge::BottomLeft, "resize-bl")
+                    .left_0()
+                    .bottom_0()
+                    .size(px(12.))
+                    .cursor(CursorStyle::ResizeUpRightDownLeft),
+            )
+            .child(
+                resize_handle(ResizeEdge::BottomRight, "resize-br")
+                    .debug_selector(move || format!("resize-{}", widget.id()))
+                    .right_0()
+                    .bottom_0()
+                    .size(px(12.))
+                    .cursor(CursorStyle::ResizeUpLeftDownRight)
+                    .flex()
+                    .items_end()
+                    .justify_end()
+                    .p(px(2.))
+                    .child(
+                        div()
+                            .size(px(6.))
+                            .border_r_2()
+                            .border_b_2()
+                            .border_color(t.muted.opacity(0.6))
+                            .rounded_br(px(2.)),
+                    ),
+            )
+            .into_any_element()
+    }
+
     fn render_node(
         &self,
         node: &Node,
@@ -853,7 +1082,7 @@ impl Browser {
                 if hide_folders && *widget == Widget::Folders {
                     return None;
                 }
-                Some(self.widget_window(*widget, t, w, cx))
+                Some(self.widget_window(*widget, false, t, w, cx))
             }
             Node::Split {
                 id,
@@ -1050,7 +1279,7 @@ impl Browser {
             .filter(|d| d.target.is_none());
 
         let content: AnyElement = if let Some(max) = s.workspace.maximized {
-            self.widget_window(max, t, w, cx)
+            self.widget_window(max, false, t, w, cx)
         } else if !s.workspace.customized && compact(w) {
             let solo = if s.review.is_some() || s.disk.is_some() {
                 Widget::Recovery
@@ -1061,15 +1290,29 @@ impl Browser {
             } else {
                 Widget::Notes
             };
-            self.widget_window(solo, t, w, cx)
+            self.widget_window(solo, false, t, w, cx)
         } else {
             let hide_folders = !s.workspace.customized && !wide(w) && !s.folders;
             s.workspace
                 .root
                 .as_ref()
                 .and_then(|node| self.render_node(node, hide_folders, t, w, cx))
-                .unwrap_or_else(|| self.empty_workspace(t, cx).into_any_element())
+                .unwrap_or_else(|| {
+                    if s.workspace.floating.is_empty() {
+                        self.empty_workspace(t, cx).into_any_element()
+                    } else {
+                        div().flex_1().size_full().into_any_element()
+                    }
+                })
         };
+        let floating = s.workspace.maximized.is_none().then(|| {
+            s.workspace
+                .floating
+                .iter()
+                .copied()
+                .map(|item| self.floating_window(item, t, w, cx))
+                .collect::<Vec<_>>()
+        });
 
         div()
             .id("workspace")
@@ -1081,6 +1324,56 @@ impl Browser {
             .flex()
             .p_1p5()
             .bg(t.canvas)
+            .on_drag_move::<FloatMove>(cx.listener(|b, event: &DragMoveEvent<FloatMove>, _, cx| {
+                let widget = event.drag(cx).0;
+                if let Some(FloatDrag::Move {
+                    widget: drag_w,
+                    start_x,
+                    start_y,
+                    start_rect,
+                }) = b.session.workspace.float_drag
+                    && drag_w == widget
+                {
+                    let dx = f32::from(event.event.position.x) - start_x;
+                    let dy = f32::from(event.event.position.y) - start_y;
+                    if b.session.workspace.move_floating(
+                        widget,
+                        start_rect.x + dx,
+                        start_rect.y + dy,
+                        event.bounds.size,
+                    ) {
+                        cx.notify();
+                    }
+                }
+            }))
+            .on_drag_move::<FloatResize>(cx.listener(
+                |b, event: &DragMoveEvent<FloatResize>, _, cx| {
+                    let drag = *event.drag(cx);
+                    if let Some(FloatDrag::Resize {
+                        widget: drag_w,
+                        edge,
+                        start_x,
+                        start_y,
+                        start_rect,
+                    }) = b.session.workspace.float_drag
+                        && drag_w == drag.widget
+                        && edge == drag.edge
+                    {
+                        let dx = f32::from(event.event.position.x) - start_x;
+                        let dy = f32::from(event.event.position.y) - start_y;
+                        if b.session.workspace.resize_floating(
+                            drag.widget,
+                            edge,
+                            start_rect,
+                            dx,
+                            dy,
+                            event.bounds.size,
+                        ) {
+                            cx.notify();
+                        }
+                    }
+                },
+            ))
             .on_drag_move::<WidgetDrag>(cx.listener(
                 |b, event: &DragMoveEvent<WidgetDrag>, _, cx| {
                     let ws = &mut b.session.workspace;
@@ -1103,7 +1396,7 @@ impl Browser {
                         return;
                     }
                     if ws.maximized.is_none()
-                        && ws.count() >= 2
+                        && ws.tiled_count() >= 2
                         && let Some(edge) =
                             Zone::edge_strip(event.bounds, event.event.position, px(12.))
                     {
@@ -1137,6 +1430,7 @@ impl Browser {
                 }
             }))
             .child(content)
+            .when_some(floating, |d, popups| d.children(popups))
             .when_some(root_drop, |d, target| {
                 d.child(drop_overlay(target.zone, false, t))
             })

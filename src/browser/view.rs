@@ -1021,6 +1021,7 @@ impl Render for Browser {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !cx.has_active_drag() {
             self.session.workspace.drop = None;
+            self.session.workspace.float_drag = None;
         }
         if let Some(handle) = self.session.focus.take() {
             handle.focus(w, cx);
