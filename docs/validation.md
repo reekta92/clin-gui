@@ -1,4 +1,72 @@
-# Phase 2 validation
+# Phase 3 validation
+
+Linux development evidence, not release sign-off. GUI `eb22d3a` and connected terminal
+`bb59b1a` pin [clin-core 7f263b9](https://github.com/reekta92/clin-core/commit/7f263b9eb861861e160d40304dcf647097dffc8d).
+All tests and interactions below used disposable files. Do not use a personal vault.
+For writing tests, isolate HOME and XDG roots as well as the profile. For example, after
+building the app, reuse the reading fixture below with:
+
+```sh
+mkdir -p "$root/home" "$root/data" "$root/cache"
+printf '[features]\ngoals = "disabled"\n' > "$root/profile/config.toml"
+env HOME="$root/home" XDG_CONFIG_HOME="$root/profile" XDG_DATA_HOME="$root/data" \
+  XDG_CACHE_HOME="$root/cache" ./target/debug/clin-gui \
+  --config "$root/profile/config.toml" --vault "$root/a"
+```
+
+## Checks and interaction evidence
+
+- Formatting, Clippy with warnings denied, 33 GUI tests, production dependency exclusion
+  and locked debug/release builds passed. A standalone clean clone built offline with the
+  populated Cargo cache and shared target directory. No path overrides or terminal install.
+- Core: stable Clippy, Rust 1.90 locked tests and the packaged client probe passed.
+  Terminal: `scripts/check.sh clippy test msrv` and `scripts/check_upstream.py` passed.
+  The NAR serializer reproduced the previous dependency hash before computing the new
+  one. Nix itself was unavailable; the derivation has not been built.
+- GPUI tests use a controlled clock for two-second idle saves and five-second busy retry.
+  Tests cover late input and undo during publication, failed checkpoint and cleanup,
+  invalid header repair, title-only identity, filtering, refresh, conflicting quit,
+  vault switch, stale search activation, UTF-16, marked input, clipboard, wrap and EOF.
+  Core tests also cover scoped recovery, alias retargeting and post-publication sync errors.
+- X11 on an isolated 1280×820 Xvfb screen, no DRI3. XTest selected the second team hit
+  among duplicate titles at body line 4. Editing preserved the path, CRLF bytes, comments,
+  custom YAML and trailing lines. Checked the 480×360 editor, Find and conflict controls.
+  A read-only fixture (0555 directory, 0444 note) showed no inotify mutation events at the
+  monitored vault, profile or local-data directories during search, source jump, refresh
+  and quit. This was not a read-only mount.
+- A separate connected CLI append invalidated the displayed version. A CLI write during
+  a desktop checkpoint returned exit 5. Sending WM_DELETE_WINDOW saved the pending edit;
+  the CLI read it back. An external edit instead blocked Ctrl+Q without replacing the file.
+- Killed only the disposable GUI after observing its draft record with the working text.
+  Relaunch and Recovery left the public file untouched. Clicking Apply restored the selected
+  bytes and removed the record. This proves restart behavior after a visible checkpoint,
+  not power-loss durability. The core tests separately wait for flush acknowledgement.
+
+## Editor measurements
+
+Ryzen 7 7840HS, Linux x86_64, 30 GiB RAM, tmpfs, Rust 1.100.1, GPUI 0.3.0. Warm
+release builds on Xvfb. One run per size, one 64 KiB document with soft wrap enabled,
+other files short. XTest injected 100 single characters with a 30 ms pause after each
+observed change. XGetImage polled a body rectangle every ~2 ms. All 100 characters were
+present after close. These measure input to changed pixels, not GPU frame times.
+
+| Notes | Median | p95 | Max |
+| ---: | ---: | ---: | ---: |
+| 50 | 33.31 ms | 36.93 ms | 37.26 ms |
+| 10,000 | 33.30 ms | 36.76 ms | 36.94 ms |
+
+Before removing redundant checkpoint redraws p95 was ~67 ms. A separate 100-key sample
+of Down in completed saved search results (10,000 notes) measured 35.81 ms p95. A
+stress run changed the search twice across 128 files of 1 MiB each (8 KiB rows including
+newlines). The final search reported 16,384 lines; process high-water RSS before opening
+the hit was 258,036 KiB. An insertion over the size limit was rejected intact.
+
+Still unverified: physical Wayland and X11 interaction, real IME and screen-reader output,
+hardware scaling, macOS/Windows, cold runs, precise first-batch/cancellation and durable
+checkpoint timings, active-search selection latency and long-run resource stability.
+Earlier Phase 2 measurements below are historical reader results, not editor coverage.
+
+# Phase 2 validation (historical)
 
 Linux development build, not a release qualification. Only synthetic notes were used.
 The reader pins [clin-core d31bc0b](https://github.com/reekta92/clin-core/pull/1).
