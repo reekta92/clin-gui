@@ -414,7 +414,13 @@ impl Browser {
         let record = self.session.review.as_ref().map(|r| r.record.clone());
         let confirming = self.session.disclosure.is_some();
         let editor = self.session.edit.as_ref().map(|e| e.body.entity_id());
-        div()
+        let control = if self.session.flow.active() {
+            let focus = self.control_focus(label.into(), cx);
+            self.follow(focus.clone()).track_focus(&focus)
+        } else {
+            div()
+        };
+        control
             .id(label)
             .role(Role::Button)
             .aria_label(label)
@@ -456,9 +462,11 @@ impl Browser {
                 {
                     return;
                 }
-                if action == Command::Edit
-                    && (this.session.selected != selected
-                        || this.session.preview.as_ref().map(|p| &p.revision) != revision.as_ref())
+                if matches!(
+                    action,
+                    Command::Edit | Command::Calendar | Command::ReturnCalendar | Command::Manage
+                ) && (this.session.selected != selected
+                    || this.session.preview.as_ref().map(|p| &p.revision) != revision.as_ref())
                 {
                     return;
                 }
@@ -1006,6 +1014,7 @@ impl Render for Browser {
                         div()
                             .min_w_0()
                             .flex_1()
+                            .min_w(px(70.))
                             .truncate()
                             .font_weight(FontWeight::BOLD)
                             .child(name),

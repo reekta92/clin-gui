@@ -57,6 +57,9 @@ fn prepare(
     doc.check_revision(&item.revision)
         .map_err(|_| "Template changed. Reload templates.")?;
     let mut template = Template::parse(doc.source()).map_err(|_| "Invalid template.")?;
+    if !folder.is_empty() && !v.direct_path(&folder).is_some_and(|p| p.is_dir()) {
+        return Err("Choose an existing, direct vault folder.");
+    }
     let variables = s
         .folder_template_variables(&folder)
         .map_err(|_| "Check folder variables and permissions.")?;
@@ -124,6 +127,7 @@ fn create(
             .and_then(|path| s.load_template_document(&path))
             .map_err(|_| ErrorCode::StaleRevision)?;
         if doc.revision() != item.revision
+            || (!folder.is_empty() && !v.direct_path(folder).is_some_and(|p| p.is_dir()))
             || s.folder_template_variables(folder).as_ref().ok() != Some(&p.variables)
         {
             return Err(ErrorCode::StaleRevision);

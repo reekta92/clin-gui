@@ -9,7 +9,6 @@ use clin_core::{
 
 #[derive(Default)]
 pub(super) struct Flow {
-    pub saved_revision: Option<String>,
     pub settings: Option<Box<ClinConfig>>,
     pub templates: Option<templates::Form>,
     pub calendar: Option<calendar::Calendar>,
@@ -19,6 +18,10 @@ pub(super) struct Flow {
     pub confirm: Option<Confirm>,
     pub restore: Option<FocusHandle>,
     pub frame: Arc<()>,
+    pub scroll: ScrollHandle,
+    pub follow: std::rc::Rc<std::cell::Cell<bool>>,
+    pub controls: std::cell::RefCell<std::collections::HashMap<SharedString, FocusHandle>>,
+    pub reload_required: bool,
 }
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Confirm {
@@ -75,6 +78,7 @@ struct Origin {
     editor: Option<EntityId>,
     folder: String,
     event: Option<String>,
+    store_revision: Option<String>,
 }
 pub(super) struct Palette {
     pub input: Entity<TextInput>,
@@ -98,6 +102,7 @@ impl Session {
                 .flatten(),
             editor: self.edit.as_ref().map(|e| e.body.entity_id()),
             folder: self.tree.scope.clone(),
+            store_revision: self.flow.calendar.as_ref().map(|c| c.revision.clone()),
             event: self
                 .flow
                 .calendar
@@ -131,7 +136,8 @@ impl Browser {
     fn entries(&self, cx: &App) -> Vec<Entry> {
         let s = &self.session;
         let mut out = vec![];
-        if s.resolving
+        if s.flow.job.task.is_some()
+            || s.resolving
             || s.review.is_some()
             || s.disk.is_some()
             || s.disclosure.is_some()
@@ -161,7 +167,16 @@ impl Browser {
         };
         if let Some(cal) = &s.flow.calendar {
             if cal.form.is_none() {
-                add("notes", "Return to notes", "Esc", Notes);
+                add(
+                    "notes",
+                    "Return to notes",
+                    if cal.detail().is_none() && !cal.manage {
+                        "Esc"
+                    } else {
+                        ""
+                    },
+                    Notes,
+                );
                 add("calendar.today", "Today", "", Today);
                 add("calendar.month", "Month", "", Month);
                 add("calendar.agenda", "Agenda", "", Agenda);
@@ -173,6 +188,16 @@ impl Browser {
                         add("calendar.delete", "Delete series…", "", DeleteEvent);
                     }
                     if cal.note.is_some() {
+                        add(
+                            "calendar.manage_note_events",
+                            if cal.manage {
+                                "Hide links"
+                            } else {
+                                "Manage note events"
+                            },
+                            "",
+                            Manage,
+                        );
                         add("calendar.schedule", "Schedule note", "", Schedule);
                     }
                 }
@@ -349,7 +374,9 @@ impl Browser {
             }
             return true;
         }
-        if matches!(a, Settings | Templates | Calendar | ReturnCalendar | Manage) {
+        if !self.session.flow.active()
+            && matches!(a, Settings | Templates | Calendar | ReturnCalendar | Manage)
+        {
             if self.entries(cx).iter().any(|e| e.command == a) {
                 self.depart(edit::Departure::Workflow(a), cx);
             }
@@ -373,8 +400,33 @@ impl Browser {
             return true;
         }
         match a {
-            Next => w.focus_next(cx),
-            Prev => w.focus_prev(cx),
+            Next | Prev => {
+                flow.follow.set(true);
+                if a == Next {
+                    w.focus_next(cx)
+                } else {
+                    w.focus_prev(cx)
+                }
+                if self.focus.reader.is_focused(w) {
+                    flow.scroll.set_offset(Default::default());
+                }
+                cx.notify()
+            }
+            Home | End | PageUp | PageDown
+                if flow.calendar.as_ref().is_none_or(|c| c.form.is_some())
+                    || matches!(a, Home | End) =>
+            {
+                let scroll = &flow.scroll;
+                let step = scroll.bounds().size.height * 0.8;
+                let y = match a {
+                    Home => px(0.),
+                    End => -scroll.max_offset().y,
+                    PageUp => scroll.offset().y + step,
+                    _ => scroll.offset().y - step,
+                };
+                scroll.set_offset(point(px(0.), y));
+                cx.notify()
+            }
             Escape if flow.confirm.is_some() => self.keep_form(cx),
             _ if flow.confirm.is_some() => {
                 if a == Enter {
@@ -404,15 +456,12 @@ impl Browser {
         let Some(v) = s.vault.clone() else { return };
         s.menu = None;
         s.focus = Some(self.focus.reader.clone());
-        s.flow = Flow {
-            saved_revision,
-            ..Default::default()
-        };
+        s.flow = Flow::default();
         match a {
             Settings => s.flow.settings = Some(Box::new(v.config.clone())),
             Templates if v.config.features.templates.is_enabled() => self.open_templates(cx),
             Calendar | ReturnCalendar | Manage if v.config.features.calendar.is_enabled() => {
-                self.open_calendar(a, cx)
+                self.open_calendar(a, saved_revision, cx)
             }
             _ => return,
         }
@@ -421,7 +470,10 @@ impl Browser {
     }
 
     pub fn guard_close(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.session.flow.writing || self.session.flow.confirm.is_some() {
+        if self.session.flow.writing
+            || self.session.flow.confirm.is_some()
+            || self.session.flow.composing(cx)
+        {
             return true;
         }
         if self.session.unsaved(cx) {
@@ -431,12 +483,14 @@ impl Browser {
         false
     }
     pub(super) fn confirm(&mut self, confirm: Confirm, cx: &mut Context<Self>) {
+        self.session.flow.scroll.set_offset(Default::default());
         self.session.flow.confirm = Some(confirm);
         self.session.focus = Some(self.focus.reader.clone());
         cx.notify();
     }
     pub fn keep_form(&mut self, cx: &mut Context<Self>) {
         self.session.flow.confirm = None;
+        self.session.flow.follow.set(true);
         self.session.focus = self
             .session
             .flow
@@ -463,7 +517,17 @@ impl Browser {
         }
     }
     pub fn back(&mut self, all: bool, cx: &mut Context<Self>) {
-        if self.session.unsaved(cx) {
+        if self
+            .session
+            .flow
+            .templates
+            .as_ref()
+            .is_some_and(|t| t.folders)
+            && !all
+        {
+            self.session.flow.templates.as_mut().unwrap().folders = false;
+            cx.notify();
+        } else if self.session.unsaved(cx) {
             self.confirm(Confirm::Leave, cx)
         } else {
             self.leave(all, cx)
@@ -541,9 +605,10 @@ impl Browser {
         cx: &mut Context<Self>,
     ) {
         let flow = &mut self.session.flow;
-        if flow.writing {
+        if flow.writing || flow.composing(cx) {
             return;
         }
+        flow.scroll.set_offset(Default::default());
         flow.writing = true;
         flow.job.cancel();
         flow.message = None;
@@ -562,7 +627,7 @@ impl Browser {
     }
     pub fn profile(&mut self, apply: bool, cx: &mut Context<Self>) {
         use clin_core::operation::{OperationError, error_code};
-        if apply && !self.session.settings_changed() {
+        if apply && (self.session.flow.reload_required || !self.session.settings_changed()) {
             return;
         }
         let Some(mut config) = self.session.flow.settings.as_deref().cloned() else {
@@ -578,24 +643,23 @@ impl Browser {
                             .downcast_ref::<OperationError>()
                             .and_then(|e| e.details["key"].as_str())
                         {
-                            return Err(format!(
+                            return Err((false,format!(
                                 "{key} changed in another client. Reload to discard local changes."
-                            ));
+                            )));
                         }
-                        return Err(failure(error_code(&e)).to_owned());
+                        let code=error_code(&e);
+                        return Err((code==ErrorCode::PartialCompletion,failure(code).to_owned()));
                     }
                 } else {
                     config = ClinConfig::read_existing(&v.config_path, implicit)
-                        .map_err(|_| "Cannot read profile. Check the configuration file.")?;
+                        .map_err(|_| (false,"Cannot read profile. Check the configuration file.".to_owned()))?;
                 }
                 let storage = Storage::open_existing(&config, &v.storage.notes_dir, &v.config_path)
-                    .map_err(|_| {
-                        if apply {
+                    .map_err(|_| (apply,if apply {
                             "Profile saved; reload failed. Check vault access and reload."
                         } else {
                             "Cannot reopen vault."
-                        }
-                    })?;
+                        }.to_owned()))?;
                 Ok(Arc::new(Vault {
                     config,
                     config_path: v.config_path.clone(),
@@ -603,7 +667,7 @@ impl Browser {
                 }))
             },
             move |b, result, cx| match result {
-                Err(e) => b.session.flow.message = Some(e),
+                Err((blocked,e)) => {b.session.flow.reload_required|=blocked;b.session.flow.message=Some(e)},
                 Ok(v) => {
                     let s = &mut b.session;
                     s.refresh.cancel();
@@ -615,6 +679,7 @@ impl Browser {
                     s.catalog = Arc::default();
                     s.visible.clear();
                     s.row = None;
+                    s.flow.reload_required=false;
                     s.flow.settings = Some(Box::new(v.config.clone()));
                     s.flow.message = Some(
                         if apply {

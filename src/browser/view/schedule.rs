@@ -40,15 +40,36 @@ impl Browser {
         for row in 0..6 {
             grid = grid.child(div().flex().gap_1().children((0..7).map(|col| {
                 let day = from + (row * 7 + col).days();
-                let count = c.events.iter().filter(|e| e.on_date(day)).count();
+                let count = c.counts[(row * 7 + col) as usize];
                 let selected = day == date;
                 let label = if count == 0 {
                     day.day().to_string()
                 } else {
                     format!("{} · {count}", day.day())
                 };
-                self.control(label, t, cx, move |b, cx| b.date(day, false, cx))
+                div()
                     .id(day.to_string())
+                    .role(Role::Button)
+                    .cursor_pointer()
+                    .border_1()
+                    .border_color(t.edge)
+                    .rounded_md()
+                    .py_1()
+                    .hover(move |d| d.bg(t.selected))
+                    .child(label)
+                    .on_click(cx.listener(move |b, _, _, cx| {
+                        if b.session.palette.is_none()
+                            && !b.session.flow.writing
+                            && b.session.flow.confirm.is_none()
+                            && b.session
+                                .flow
+                                .calendar
+                                .as_ref()
+                                .is_some_and(|c| c.form.is_none())
+                        {
+                            b.date(day, false, cx)
+                        }
+                    }))
                     .aria_selected(selected)
                     .aria_label(format!("{day}, {count} events"))
                     .flex_1()
@@ -141,10 +162,20 @@ impl Browser {
             } else {
                 "New local event".to_owned()
             };
-            d=d.child(div().text_lg().font_weight(FontWeight::BOLD).child(title))
-                .child(div().text_color(t.muted).child(format!("{} · YYYY-MM-DD or YYYY-MM-DDTHH:MM with optional offset. Unsaved fields stay in this window.",tz.iana_name().unwrap_or("System time"))))
-                .children(form.fields.iter().enumerate().map(|(i,f)|div().child(LABELS[i]).child(Self::input_box(f,t))))
-                .when_some(form.comparison.clone(),|d,text|d.child(text));
+            let instructions = format!(
+                "{} · YYYY-MM-DD or YYYY-MM-DDTHH:MM with optional offset. Unsaved fields stay in this window.",
+                tz.iana_name().unwrap_or("System time")
+            );
+            d = d
+                .child(div().text_lg().font_weight(FontWeight::BOLD).child(title))
+                .child(div().text_color(t.muted).child(instructions))
+                .children(
+                    form.fields
+                        .iter()
+                        .enumerate()
+                        .map(|(i, f)| div().child(LABELS[i]).child(self.input_box(f, t, cx))),
+                )
+                .when_some(form.comparison.clone(), |d, text| d.child(text));
             return if form.blocked {
                 d.child(self.control("Compare with disk", t, cx, Self::compare_event))
             } else {
@@ -242,18 +273,15 @@ impl Browser {
                     .gap_2()
                     .child(div().flex_1().truncate().child(n.id.clone()))
                     .child(self.button("Schedule note", Command::Schedule, t, cx))
-                    .child(self.control(
+                    .child(self.button(
                         if c.manage {
                             "Hide links"
                         } else {
                             "Manage note events"
                         },
+                        Command::Manage,
                         t,
                         cx,
-                        |b, _| {
-                            let c = b.session.flow.calendar.as_mut().unwrap();
-                            c.manage = !c.manage;
-                        },
                     )),
             );
             if let Some(id) = &c.retry
@@ -336,6 +364,7 @@ impl Browser {
                         let v = view.clone();
                         div()
                             .id(("event", i))
+                            .w_full()
                             .role(Role::Button)
                             .aria_label(format!("{title}, {}", times(e)))
                             .aria_selected(i == c.cursor)

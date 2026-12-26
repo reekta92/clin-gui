@@ -29,6 +29,7 @@ impl Browser {
                             .role(Role::Button)
                             .aria_label(row.label)
                             .aria_selected(selected)
+                            .w_full()
                             .h(px(34.))
                             .flex()
                             .items_center()
@@ -55,12 +56,13 @@ impl Browser {
                 .collect::<Vec<_>>()
         })
         .track_scroll(&p.scroll)
-        .h(height);
+        .h(height.min(px(34. * p.rows.len() as f32)));
         div()
             .absolute()
             .inset_0()
             .flex()
             .justify_center()
+            .items_start()
             .pt_6()
             .px_3()
             .bg(black().opacity(0.35))
@@ -106,7 +108,7 @@ impl Browser {
                                 ),
                             ),
                     )
-                    .child(Self::input_box(&p.input, t))
+                    .child(self.input_box(&p.input, t, cx))
                     .when(p.rows.is_empty(), |d| {
                         d.child(div().p_3().child("No matching commands"))
                     })
@@ -118,8 +120,35 @@ impl Browser {
                     ),
             )
     }
-    pub(super) fn input_box(input: &Entity<TextInput>, t: Theme) -> Div {
-        div()
+    // Tab can reach a control outside the clipped form. Scroll once, not on wheel redraws.
+    pub(super) fn follow(&self, focus: FocusHandle) -> Div {
+        let flow = &self.session.flow;
+        let scroll = flow.scroll.clone();
+        let follow = flow.follow.clone();
+        div().on_children_prepainted(move |children, w, _| {
+            if !focus.is_focused(w) || !follow.replace(false) {
+                return;
+            }
+            let Some(bounds) = children.first() else {
+                return;
+            };
+            let viewport = scroll.bounds();
+            let top = bounds.top() - px(24.);
+            let bottom = bounds.bottom() + px(16.);
+            let shift = if top < viewport.top() {
+                viewport.top() - top
+            } else if bottom > viewport.bottom() {
+                viewport.bottom() - bottom
+            } else {
+                return;
+            };
+            scroll.set_offset(scroll.offset() + point(px(0.), shift));
+            w.on_next_frame(|w, _| w.refresh());
+        })
+    }
+
+    pub(super) fn input_box(&self, input: &Entity<TextInput>, t: Theme, cx: &App) -> Div {
+        self.follow(input.focus_handle(cx))
             .bg(t.rail)
             .px_2()
             .py_1()
@@ -137,13 +166,32 @@ impl Browser {
         click: impl Fn(&mut Self, &mut Context<Self>) + 'static,
     ) -> Stateful<Div> {
         let label = label.into();
+        self.keyed_control(label.clone(), label, t, cx, click)
+    }
+    pub(super) fn control_focus(&self, key: SharedString, cx: &App) -> FocusHandle {
+        self.session
+            .flow
+            .controls
+            .borrow_mut()
+            .entry(key)
+            .or_insert_with(|| cx.focus_handle().tab_stop(true))
+            .clone()
+    }
+    fn keyed_control(
+        &self,
+        key: SharedString,
+        label: SharedString,
+        t: Theme,
+        cx: &Context<Self>,
+        click: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+    ) -> Stateful<Div> {
+        let focus = self.control_focus(key.clone(), cx);
         let frame = Arc::downgrade(&self.session.flow.frame);
-        div()
-            .id(label.clone())
+        self.follow(focus.clone())
+            .id(key)
             .role(Role::Button)
             .aria_label(label.clone())
-            .focusable()
-            .tab_stop(true)
+            .track_focus(&focus)
             .cursor_pointer()
             .px_2()
             .py_1()
@@ -245,7 +293,9 @@ impl Browser {
                         .flex_wrap()
                         .gap_2()
                         .child(self.button(
-                            if f.settings.is_some() || f.templates.is_some() {
+                            if f.settings.is_some() && !self.session.settings_changed() {
+                                "Done"
+                            } else if f.settings.is_some() || f.templates.is_some() {
                                 "Cancel"
                             } else {
                                 "Back"
@@ -295,6 +345,7 @@ impl Browser {
             .key_context("Pane")
             .track_focus(&self.focus.reader)
             .id("workflow")
+            .track_scroll(&f.scroll)
             .overflow_y_scroll()
             .flex_1()
             .min_h_0()
@@ -369,7 +420,7 @@ impl Browser {
                     .border_color(t.edge)
                     .child(div().flex_1().child(key))
                     .child(
-                        self.control(value, t, cx, move |b, _| {
+                        self.keyed_control(key.into(), value.into(), t, cx, move |b, _| {
                             let config = b.session.flow.settings.as_mut().unwrap();
                             let list = &mut config.list;
                             match i {
@@ -398,7 +449,6 @@ impl Browser {
                                 }
                             }
                         })
-                        .id(key)
                         .aria_label(format!("{key}: {value}")),
                     )
             }))
@@ -407,7 +457,7 @@ impl Browser {
                     .flex()
                     .gap_2()
                     .items_center()
-                    .when(s.settings_changed(), |d| {
+                    .when(s.settings_changed() && !s.flow.reload_required, |d| {
                         d.child(
                             self.control("Apply", t, cx, |b, cx| b.profile(true, cx))
                                 .bg(t.selected),
@@ -456,7 +506,7 @@ impl Browser {
                                 if path.is_empty() {
                                     "Vault root".into()
                                 } else {
-                                    path.clone()
+                                    format!("Folder · {path}")
                                 },
                                 t,
                                 cx,
@@ -519,7 +569,7 @@ impl Browser {
         if f.selected.is_some() {
             root = root
                 .child("Title override · Leave blank to use the template")
-                .child(Self::input_box(&f.title, t))
+                .child(self.input_box(&f.title, t, cx))
                 .child(self.control("Preview", t, cx, Self::template_preview));
             if let Some(p) = f.current(cx) {
                 root = root

@@ -128,6 +128,13 @@ struct Load {
     job: Job,
     cancel: Arc<AtomicBool>,
 }
+impl Load {
+    fn restart(&mut self) -> (Arc<AtomicBool>, std::sync::Weak<()>) {
+        self.cancel.store(true, Ordering::Relaxed);
+        self.cancel = Arc::default();
+        (self.cancel.clone(), self.job.start())
+    }
+}
 impl Drop for Load {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Relaxed)
@@ -139,6 +146,7 @@ pub(super) struct Calendar {
     pub events: Vec<Occurrence>,
     pub cursor: usize,
     pub partial: bool,
+    pub counts: [usize; 42],
     pub store: Option<Arc<Store>>,
     pub revision: String,
     pub links: Option<BTreeMap<String, Vec<String>>>,
@@ -195,6 +203,7 @@ impl Calendar {
     }
 }
 fn load_target(v: &Vault, id: String) -> Option<Target> {
+    v.direct_path(&id)?;
     let doc = v.storage.load_document(&id).ok()?;
     let ids = store::note_link_ids(doc.source()).ok()?;
     Some(Target {
@@ -205,11 +214,17 @@ fn load_target(v: &Vault, id: String) -> Option<Target> {
 }
 
 impl Browser {
-    pub(super) fn open_calendar(&mut self, a: Command, cx: &mut Context<Self>) {
+    pub(super) fn open_calendar(
+        &mut self,
+        a: Command,
+        saved_revision: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         let s = &mut self.session;
         let target = s.selected.clone().filter(|id| {
             id.ends_with(".md")
-                && (s.search.is_none() || a == Manage)
+                && (saved_revision.is_some()
+                    || (s.search.is_none() && s.row.is_some() && s.preview.is_some()))
                 && s.catalog.notes.iter().any(|n| n.id == *id)
         });
         let location = s.calendar_return.take().unwrap_or_default();
@@ -220,6 +235,7 @@ impl Browser {
             events: vec![],
             cursor: 0,
             partial: false,
+            counts: [0; 42],
             store: None,
             revision: String::new(),
             links: None,
@@ -233,32 +249,48 @@ impl Browser {
             associations: Default::default(),
         });
         self.load_period(cx);
-        let expected = self
-            .session
-            .flow
-            .saved_revision
-            .take()
-            .or_else(|| safe_revision(&self.session));
+        let expected =
+            saved_revision.or_else(|| self.session.preview.as_ref().map(|p| p.revision.clone()));
         self.load_links(expected, cx);
     }
     pub fn load_period(&mut self, cx: &mut Context<Self>) {
         let v = self.session.vault.clone().unwrap();
         let c = self.session.flow.calendar.as_mut().unwrap();
-        c.period = Load::default();
+        let (cancel, ticket) = c.period.restart();
         c.store = None;
         c.events.clear();
         c.partial = false;
         let Some((from, until)) = c.location.range(v.config.list.week_start) else {
             return;
         };
-        let cancel = c.period.cancel.clone();
-        let ticket = c.period.job.start();
+        let agenda = c.location.agenda;
+        let serial = c.period.job.serial.clone();
         let work = cx.background_executor().spawn(async move {
+            let _guard = serial.lock().await;
+            if cancel.load(Ordering::Relaxed) {
+                return None;
+            }
             let store = Store::load(&v.storage).ok()?;
             let (events, warnings) =
                 store::expand_events(&store.data, from, until, &cancel).ok()?;
             let revision = store.source_revision();
-            Some((Arc::new(store), revision, events, !warnings.is_empty()))
+            let mut counts = [0; 42];
+            if !agenda {
+                for (i, count) in counts.iter_mut().enumerate() {
+                    if cancel.load(Ordering::Relaxed) {
+                        return None;
+                    }
+                    let day = from + (i as i64).days();
+                    *count = events.iter().filter(|e| e.on_date(day)).count();
+                }
+            }
+            Some((
+                Arc::new(store),
+                revision,
+                events,
+                !warnings.is_empty(),
+                counts,
+            ))
         });
         c.period.job.task = Some(cx.spawn(async move |this, cx| {
             let result = work.await;
@@ -269,7 +301,8 @@ impl Browser {
                 let flow = &mut b.session.flow;
                 let c = flow.calendar.as_mut().unwrap();
                 c.period.job.task = None;
-                if let Some((store, revision, events, partial)) = result {
+                if let Some((store, revision, events, partial, counts)) = result {
+                    c.counts = counts;
                     c.store = Some(store);
                     c.revision = revision;
                     c.events = events;
@@ -301,12 +334,10 @@ impl Browser {
         let v = self.session.vault.clone().unwrap();
         let catalog = self.session.catalog.clone();
         let c = self.session.flow.calendar.as_mut().unwrap();
-        c.associations = Load::default();
+        let (cancel, ticket) = c.associations.restart();
         c.links = None;
         c.links_failed = false;
         c.note = None;
-        let ticket = c.associations.job.start();
-        let cancel = c.associations.cancel.clone();
         let target = c.target.clone();
         let work = cx.background_executor().spawn(async move {
             let note = target.and_then(|id| load_target(&v, id));
@@ -317,12 +348,20 @@ impl Browser {
                 if cancel.load(Ordering::Relaxed) {
                     break;
                 }
-                let Some(t) = load_target(&v, entry.id.clone()) else {
+                if v.direct_path(&entry.id).is_none() {
+                    failed = true;
+                    continue;
+                }
+                let Ok(ids) = v
+                    .storage
+                    .load_document(&entry.id)
+                    .and_then(|d| store::note_link_ids(d.source()))
+                else {
                     failed = true;
                     continue;
                 };
-                for id in t.ids {
-                    links.entry(id).or_default().push(t.id.clone())
+                for id in ids {
+                    links.entry(id).or_default().push(entry.id.clone())
                 }
             }
             for paths in links.values_mut() {
@@ -352,8 +391,9 @@ impl Browser {
         let Some(c) = &mut f.calendar else {
             return false;
         };
+        f.job.cancel();
         if c.form.take().is_some() {
-            f.job.cancel();
+            f.scroll.set_offset(Default::default());
         } else if c.location.resource.is_some() {
             c.location.clear()
         } else if c.manage {
@@ -409,6 +449,7 @@ impl Browser {
                 a == Agenda || (a == Today && agenda),
                 cx,
             ),
+            Manage if c.loaded() && c.note.is_some() => c.manage = !c.manage,
             NewEvent | Schedule if c.loaded() && (a != Schedule || c.note.is_some()) => {
                 let form = EventForm::new(Draft::new(date), None, a == Schedule, cx);
                 self.session.focus = Some(form.fields[0].focus_handle(cx));
@@ -486,8 +527,31 @@ impl Browser {
         {
             return;
         }
-        self.session.calendar_return = self.session.flow.calendar.take().map(|c| c.location);
-        self.reveal(id, cx)
+        let v = self.session.vault.clone().unwrap();
+        let Some(resource) = self
+            .session
+            .flow
+            .calendar
+            .as_ref()
+            .and_then(|c| c.location.resource.clone())
+        else {
+            return;
+        };
+        self.inspect(
+            move || load_target(&v, id).filter(|n| n.ids.contains(&resource)),
+            |b, n, cx| {
+                if let Some(n) = n
+                    && b.session.catalog.notes.iter().any(|e| e.id == n.id)
+                {
+                    b.session.calendar_return = b.session.flow.calendar.take().map(|c| c.location);
+                    b.reveal(n.id, cx);
+                } else {
+                    b.session.flow.message =
+                        Some("Linked note unavailable or changed. Reload Calendar.".into())
+                }
+            },
+            cx,
+        )
     }
 }
 
@@ -498,6 +562,9 @@ struct Saved {
 }
 fn link(v: &Vault, store: &Store, n: &Target, id: &str, linked: bool) -> Result<bool, ErrorCode> {
     let s = &v.storage;
+    v.config
+        .check_current(&v.config_path)
+        .map_err(|_| ErrorCode::StaleRevision)?;
     let result = store
         .link_note(s, &n.id, id, Some(&n.revision), linked, &false.into())
         .map_err(|e| error_code(&e))?;
@@ -520,6 +587,9 @@ fn mutate(
     note: Option<Target>,
 ) -> Result<Saved, ErrorCode> {
     let s = &v.storage;
+    v.config
+        .check_current(&v.config_path)
+        .map_err(|_| ErrorCode::StaleRevision)?;
     let mut store = Store::load(s).map_err(|e| error_code(&e))?;
     let result = store
         .mutate(s, Some(rev), &false.into(), |data| {
@@ -589,41 +659,75 @@ impl Browser {
         let revision = c.revision.clone();
         let v = self.session.vault.clone().unwrap();
         let schedule = note.is_some();
+        let original = edit.as_ref().map(|_| c.location.clone());
         let date = draft
             .as_ref()
             .and_then(|d| d.start.get(..10)?.parse::<Date>().ok());
-        self.publish(move||mutate(&v,&revision,edit,draft,note),move|b,result,cx|{
-            let f=&mut b.session.flow;
-            let c=f.calendar.as_mut().unwrap();
-            match result{
-                Err(code)=>{
-                    f.message=Some(match code{
-                        ErrorCode::InvalidInput=>"Check title, start, exclusive end and recurrence. Series with exceptions cannot be rescheduled.",
-                        _=>failure(code),
-                    }.into());
-                    if let Some(form)=&mut c.form{
-                        form.blocked=matches!(code,ErrorCode::StaleRevision|ErrorCode::PartialCompletion);
+        self.publish(
+            move || mutate(&v, &revision, edit, draft, note),
+            move |b, result, cx| {
+                let f = &mut b.session.flow;
+                let c = f.calendar.as_mut().unwrap();
+                match result {
+                    Err(code) => {
+                        let message = match code {
+                            ErrorCode::InvalidInput => {
+                                "Check title and dates. Series with exceptions cannot be rescheduled."
+                            }
+                            _ => failure(code),
+                        };
+                        f.message = Some(message.into());
+                        if let Some(form) = &mut c.form {
+                            form.blocked = matches!(
+                                code, ErrorCode::StaleRevision | ErrorCode::PartialCompletion
+                            );
+                        }
+                    }
+                    Ok(saved) => {
+                        c.form = None;
+                        c.location.clear();
+                        if !delete {
+                            if let Some(location) = original {
+                                c.location = location;
+                            } else {
+                                if let Some(date) = date {
+                                    c.location.date = date;
+                                }
+                                c.location.resource = Some(saved.id.clone());
+                            }
+                        }
+                        let message = match saved.linked {
+                            Err(ErrorCode::PartialCompletion) => {
+                                c.stale_note = true;
+                                c.note = None;
+                                "Event saved; link uncertain. Reload to check the note.".into()
+                            }
+                            Err(code) => {
+                                c.retry = Some(saved.id);
+                                if code == ErrorCode::StaleRevision {
+                                    c.stale_note = true;
+                                    c.note = None;
+                                }
+                                format!("Event saved; note not linked. {}", failure(code))
+                            }
+                            Ok(()) if saved.warning => {
+                                "Saved; directory sync failed. Check saved data.".into()
+                            }
+                            Ok(()) if delete => {
+                                "Series deleted. Remove remaining links from each note.".into()
+                            }
+                            Ok(()) => "Event saved.".into(),
+                        };
+                        f.message = Some(message);
+                        b.load_period(cx);
+                        if schedule && saved.linked.is_ok() {
+                            b.refresh_after_link(cx);
+                        }
                     }
                 }
-                Ok(saved)=>{
-                    c.form=None;c.location.clear();
-                    if !delete{
-                        if let Some(date)=date{c.location.date=date}
-                        c.location.resource=Some(saved.id.clone());
-                    }
-                    f.message=Some(if let Err(code)=saved.linked{
-                        if code!=ErrorCode::PartialCompletion{c.retry=Some(saved.id);}
-                        format!("Event saved; note not linked or not confirmed. {}",failure(code))
-                    }else if saved.warning{"Saved; directory sync failed. Check saved data.".into()}
-                    else if delete{"Series deleted. Remove remaining links from each note.".into()}
-                    else{"Event saved.".into()});
-                    b.load_period(cx);
-                    if schedule{
-                        b.refresh_after_link(cx);
-                    }
-                }
-            }
-        },cx)
+            },
+            cx,
+        )
     }
     pub fn compare_event(&mut self, cx: &mut Context<Self>) {
         let v = self.session.vault.clone().unwrap();
@@ -719,8 +823,4 @@ impl Browser {
         self.load_links(None, cx);
         self.refresh(cx);
     }
-}
-
-fn safe_revision(s: &Session) -> Option<String> {
-    s.preview.as_ref().map(|p| p.revision.clone())
 }

@@ -47,6 +47,13 @@ impl Vault {
         }))
     }
 
+    // A catalog entry can become an in-vault alias between a scan and inspection.
+    pub fn direct_path(&self, id: &str) -> Option<PathBuf> {
+        let path = self.storage.public_path(id).ok()?;
+        let root = self.storage.notes_dir.canonicalize().ok()?;
+        (path == root.join(id)).then_some(path)
+    }
+
     pub fn record_goals(&self, id: &str, before: Option<&str>, after: &str) -> bool {
         !self.config.features.goals.is_enabled()
             || clin_core::paths::AppPaths::discover(self.config_path.clone())
