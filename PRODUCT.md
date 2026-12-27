@@ -36,11 +36,8 @@ Local-first, zero-daemon native Rust/GPUI desktop workspace over plain-text vaul
 
 ## Brand Commitments
 
-- **User-pinned visual & structural inspiration (`clin` v0.14.0 TUI)**: Translate the original `clin` terminal app's layout architecture and visual grammar into a native GPUI desktop application across both Dark and Light system appearances:
-  - Single-row top mode bar with solid accent view badge left (`Notes`, `Editor`, `Calendar`, `Templates`, `Settings`, `Recovery`), centered view/mode tabs, and right-aligned context telemetry pills (sort order, modified recency, tags, or active date).
-  - Persistent single-row bottom keybinding & vault status ledger across every view (`key hint` badges left, live mode/count/`clin` stamp right).
-  - Multi-pane spatial layouts tailored per view: Miller-column Folders (with note counts) + Rich Notes (pinned/tags/time) + Markdown Reader with full-width tinted heading bands (`H1` sky, `H2` amber, `H3` lavender) and side-by-side Outline; calm centered Editor canvas; amber-framed Command Palette modal with centered `COMMANDS` pill and two-line rows; side-by-side Calendar (Month grid showing inline event previews left, stacked Day Events + Event Detail & Linked Notes inspector right); two-column Templates workbench; and structured grouped Settings and Recovery comparison views.
-  - Deep obsidian-indigo dark surfaces (`#10131b` / `#141720` / `#1a1d28`) paired with multi-accent semantic coding (warm amber, sky blue, sage green, soft lavender, alert coral) and an equally legible warm-alabaster Light Mode counterpart.
+- **Signal** replaces the earlier terminal-inspired direction. Prioritize writing with references: give the draft a readable measure and show saved matches in aligned rows. Keep status and controls attached to the document they affect.
+- Preserve the native floating and tiling workspace in both system appearances. Users can rearrange tools without changing the vault. Keep read-only, unsaved, checkpointed, saved and conflict states distinct in text, not color alone.
 
 ## Evidence on Hand
 
