@@ -150,8 +150,10 @@ impl Version {
                     }
                     rows.push(row);
                 }
+                let nodes: std::collections::HashSet<_> =
+                    board.nodes.iter().map(CanvasNode::id).collect();
                 for e in &board.edges {
-                    ensure!(board.node(&e.id).is_none(), "Duplicate object ID");
+                    ensure!(!nodes.contains(e.id.as_str()), "Duplicate object ID");
                     rows.push(Row::new(
                         &e.id,
                         format!("Edge: {}", e.label.as_deref().unwrap_or("unlabelled")),

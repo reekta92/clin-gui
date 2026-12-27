@@ -465,12 +465,9 @@ impl Browser {
                         move |b, result: Result<_>, cx| match result {
                             Ok((version, result)) => {
                                 let state = b.visual_mut();
-                                state.loc.path = text;
-                                state.loc.selection = None;
-                                state.loc.query.clear();
-                                state.search = cx.new(|cx| TextInput::search("Find", cx));
-                                state.results = Default::default();
-                                state.form = None;
+                                let mut loc = Location::new(kind, state.loc.folder.clone());
+                                loc.path = text;
+                                *state = Visual::new(loc, cx);
                                 state.doc = Some(Document::new(version));
                                 state.source = Some(Arc::new(result.snapshot));
                                 state.filter();
@@ -556,11 +553,17 @@ impl Browser {
         state.next = None;
         state.blocked = code == ErrorCode::PartialCompletion;
         state.conflict = matches!(code, ErrorCode::StaleRevision | ErrorCode::NotFound);
-        self.session.flow.message = Some(format!(
-            "{}: {e:#}. {}",
-            state.loc.path,
+        let advice = if code == ErrorCode::DestinationExists {
+            "File already exists. Choose a different path."
+        } else {
             workflow::failure(code)
-        ));
+        };
+        let path = &state.loc.path;
+        self.session.flow.message = Some(if path.is_empty() {
+            format!("{e:#}. {advice}")
+        } else {
+            format!("{path}: {e:#}. {advice}")
+        });
     }
     pub fn edit_visual(&mut self, edit: Edit, cx: &mut Context<Self>) {
         if self.session.flow.writing
@@ -616,8 +619,11 @@ impl Browser {
         );
     }
     pub fn visual_history(&mut self, redo: bool, cx: &mut Context<Self>) {
+        if self.session.flow.writing || self.session.flow.job.task.is_some() {
+            return;
+        }
         let s = self.visual_mut();
-        if s.form.is_some() || s.editing {
+        if s.form.is_some() || s.editing || s.gesture.is_some() {
             return;
         }
         if let Some(doc) = &mut s.doc {
@@ -630,7 +636,10 @@ impl Browser {
     pub fn save_visual(&mut self, cx: &mut Context<Self>) {
         let v = self.session.vault.clone().unwrap();
         let s = self.visual();
-        if s.editing
+        if self.session.flow.writing
+            || self.session.flow.job.task.is_some()
+            || s.editing
+            || s.gesture.is_some()
             || s.form.is_some()
             || !s.dirty()
             || s.blocked
@@ -815,7 +824,9 @@ impl Browser {
                     if s.loc.picker() || s.connecting.is_some() {
                         let i = s.rows().iter().position(|r| r.id == row.id).unwrap();
                         self.select_visual(i, cx);
-                    } else if let Some(id) = &row.target {
+                    } else if !s.stale
+                        && let Some(id) = &row.target
+                    {
                         self.visual_depart(Destination::Note(id.clone()), cx);
                     }
                 }
@@ -840,7 +851,7 @@ impl Browser {
                 s.inspector = true;
                 s.scroll.scroll_to_item(n, ScrollStrategy::Nearest);
             }
-            Visual(_) | Create(_) | Calendar | Settings | Templates => {
+            Visual(_) | Create(_) | Calendar | ReturnCalendar | Settings | Templates => {
                 self.visual_depart(Destination::Workflow(a), cx)
             }
             _ => {}

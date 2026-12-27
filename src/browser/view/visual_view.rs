@@ -149,7 +149,7 @@ impl Browser {
                 .when(!doc.redo.is_empty(), |d| {
                     d.child(self.control("Redo", t, cx, |b, cx| b.visual_history(true, cx)))
                 })
-                .when(v.conflict || v.blocked, |d| {
+                .when(v.conflict || v.blocked || (v.stale && v.dirty()), |d| {
                     d.child(self.control("Copy local JSON", t, cx, |b, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(
                             b.visual().doc.as_ref().unwrap().current.encoded.clone(),
@@ -385,7 +385,9 @@ impl Browser {
                             .on_click(move |_, _, cx| {
                                 if guard.upgrade().is_some() {
                                     owner.update(cx, |b, cx| {
-                                        if b.session.palette.is_none() {
+                                        if b.session.palette.is_none()
+                                            && !b.session.flow.composing(cx)
+                                        {
                                             b.select_visual(i, cx);
                                         }
                                     });

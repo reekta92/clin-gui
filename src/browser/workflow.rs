@@ -162,6 +162,7 @@ impl Browser {
             || self.picker.is_some()
             || s.flow.confirm.is_some()
             || s.flow.writing
+            || s.flow.composing(cx)
             || s.edit
                 .as_ref()
                 .is_some_and(|e| e.problem.is_some() || e.composing(cx) || e.departure.is_some())
@@ -564,6 +565,9 @@ impl Browser {
         };
         if kind.is_some_and(|k| !k.enabled(&v) || matches!(a, Create(_)) && !k.writable())
             || (a == ReturnVisual && kind.is_none())
+            || (a == Templates && !v.config.features.templates.is_enabled())
+            || (matches!(a, Calendar | ReturnCalendar | Manage)
+                && !v.config.features.calendar.is_enabled())
         {
             return;
         }
@@ -580,11 +584,11 @@ impl Browser {
                 s.flow.settings = Some(Box::new(v.config.clone()));
                 workspace::Widget::Settings
             }
-            Templates if v.config.features.templates.is_enabled() => {
+            Templates => {
                 self.open_templates(cx);
                 workspace::Widget::Templates
             }
-            Calendar | ReturnCalendar | Manage if v.config.features.calendar.is_enabled() => {
+            Calendar | ReturnCalendar | Manage => {
                 self.open_calendar(a, saved_revision, cx);
                 workspace::Widget::Calendar
             }

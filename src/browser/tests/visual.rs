@@ -147,6 +147,48 @@ fn property_apply_rejects_changed_definition_and_retains_input(cx: &mut TestAppC
 }
 
 #[gpui::test]
+fn property_apply_rechecks_type_and_distinguishes_empty_from_clear(cx: &mut TestAppContext) {
+    let (dir, b, cx) = setup(cx);
+    let root = dir.path().join("a");
+    fs::create_dir(root.join(".obsidian")).unwrap();
+    let registry = root.join(".obsidian/types.json");
+    let id = root.join("team/weekly.md");
+    let original = "---\ntitle: Weekly\npoints: 2\n---\nbody";
+    fs::write(&id, original).unwrap();
+    fs::write(root.join("Plan.base"), BASE).unwrap();
+    let v = b.read_with(cx, |b, _| b.session.vault.clone().unwrap());
+    let base = Arc::new(v.storage.load_direct_document("Plan.base").unwrap());
+    let cancel = AtomicBool::new(false);
+    let prepare = || {
+        let metadata = Arc::new(v.storage.load_vault_metadata(&cancel).unwrap());
+        data::Cell::prepare(
+            &v,
+            base.clone(),
+            metadata,
+            "team/weekly.md",
+            "points",
+            &cancel,
+        )
+        .unwrap()
+    };
+    let cell = prepare();
+    fs::write(&registry, r#"{"types":{"points":"text"}}"#).unwrap();
+    assert!(cell.apply(&v, Some("7")).is_err());
+    assert_eq!(fs::read_to_string(&id).unwrap(), original);
+    let cell = prepare();
+    fs::write(&id, format!("{original} changed")).unwrap();
+    assert!(cell.apply(&v, Some("7")).is_err());
+    prepare().apply(&v, Some("")).unwrap();
+    let empty = prepare();
+    assert_eq!(empty.original, "");
+    assert!(fs::read_to_string(&id).unwrap().contains("points:"));
+    empty.apply(&v, None).unwrap();
+    let cleared = fs::read_to_string(&id).unwrap();
+    assert!(!cleared.contains("points:"));
+    assert!(cleared.ends_with("---\nbody changed"));
+}
+
+#[gpui::test]
 fn canvas_create_edit_history_and_guarded_departure(cx: &mut TestAppContext) {
     let (dir, b, cx) = setup(cx);
     let root = dir.path().join("a");
@@ -198,7 +240,17 @@ fn canvas_create_edit_history_and_guarded_departure(cx: &mut TestAppContext) {
     });
     run(cx, "New Canvas");
     submit(cx, "boards/Plan.canvas");
-    b.read_with(cx, |b, _| assert!(b.visual().form.is_some()));
+    b.read_with(cx, |b, _| {
+        assert!(b.visual().form.is_some());
+        assert!(
+            b.session
+                .flow
+                .message
+                .as_ref()
+                .unwrap()
+                .contains("Choose a different path")
+        );
+    });
     assert_eq!(
         pinstar_engine::decode(&fs::read_to_string(path).unwrap()).unwrap(),
         board
@@ -244,7 +296,53 @@ fn drawing_keeps_ids_across_saves_and_blocks_external_overwrite(cx: &mut TestApp
         assert!(!doc.undo.is_empty());
         assert!(matches!(&doc.current.model,Model::Draw(d) if d.elements.len()==2));
     });
+    assert_eq!(fs::read_to_string(&path).unwrap(), external);
+    cx.simulate_keystrokes("ctrl-r");
+    act(&b, cx, |b, cx| {
+        assert!(matches!(b.session.flow.confirm, Some(Confirm::Visual)));
+        b.accept(cx);
+    });
+    b.read_with(cx, |b, _| {
+        let v = b.visual();
+        assert!(!v.dirty() && !v.conflict);
+        assert_eq!(v.rows().len(), 3);
+        assert_eq!(v.source.as_ref().unwrap().source(), external);
+    });
     assert_eq!(fs::read_to_string(path).unwrap(), external);
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn canvas_rechecks_file_nodes_on_follow_and_save(cx: &mut TestAppContext) {
+    let (dir, b, cx) = setup(cx);
+    let root = dir.path().join("a");
+    run(cx, "New Canvas");
+    submit(cx, "Plan.canvas");
+    let original = fs::read(root.join("Plan.canvas")).unwrap();
+    edit(&b, cx, Edit::File("team/weekly.md".into(), (1., 2.)));
+    fs::remove_file(root.join("team/weekly.md")).unwrap();
+    std::os::unix::fs::symlink("../personal/weekly.md", root.join("team/weekly.md")).unwrap();
+    act(&b, cx, |b, cx| {
+        b.visual_depart(Destination::Note("team/weekly.md".into()), cx);
+        b.accept(cx);
+    });
+    act(&b, cx, |b, cx| {
+        assert!(
+            b.session
+                .flow
+                .message
+                .as_ref()
+                .unwrap()
+                .contains("Note unavailable")
+        );
+        assert!(b.visual().dirty());
+        b.save_visual(cx);
+    });
+    b.read_with(cx, |b, _| {
+        assert!(b.visual().dirty() && b.session.flow.message.is_some());
+        assert_eq!(b.visual().rows().len(), 1);
+    });
+    assert_eq!(fs::read(root.join("Plan.canvas")).unwrap(), original);
 }
 
 #[gpui::test]

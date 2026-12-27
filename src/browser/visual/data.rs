@@ -92,6 +92,18 @@ pub fn files(v: &Vault, kind: Kind, folder: &str, cancel: &AtomicBool) -> Result
     })
 }
 
+fn metadata_warning(metadata: &VaultMetadata) -> String {
+    let count = metadata
+        .files()
+        .filter(|f| f.property_error().is_some())
+        .count();
+    if count == 0 {
+        String::new()
+    } else {
+        format!(" · Incomplete metadata for {count} files")
+    }
+}
+
 fn totals(values: &BTreeMap<String, Value>) -> String {
     values
         .iter()
@@ -185,13 +197,14 @@ pub fn base(
         );
         if let Some(first) = result.diagnostics.first() {
             status.push_str(&format!(
-                " · Incomplete: {} diagnostics. {first}",
+                " · {} diagnostics. {first}",
                 result.diagnostics.len()
             ));
         }
         Ok(status)
     };
-    let status = run().unwrap_or_else(|e| format!("Query unavailable: {e}"));
+    let mut status = run().unwrap_or_else(|e| format!("Query unavailable: {e}"));
+    status.push_str(&metadata_warning(&base.metadata));
     Ok(Results {
         rows,
         status,
@@ -346,6 +359,10 @@ pub fn graph(v: &Vault, cancel: &AtomicBool) -> Result<Results> {
         .exclude_tags
         .clone_from(&cfg.filter.exclude_tags);
     settings.physics.ideal_distance = cfg.physics.ideal_distance;
+    ensure!(
+        settings.physics.ideal_distance.is_finite() && settings.physics.ideal_distance > 0.,
+        "Invalid Graph spacing"
+    );
     let graph = graf::build_graph_resolved(&specs, &links, &settings)?;
     let count = graph.node_count();
     let mut sim = graf::create_simulation(graph, &settings);
@@ -376,6 +393,10 @@ pub fn graph(v: &Vault, cancel: &AtomicBool) -> Result<Results> {
     for n in sim.get_graph().node_weights() {
         let id = &n.data.id;
         index.insert(id.as_str(), rows.len());
+        ensure!(
+            n.location.x.is_finite() && n.location.y.is_finite(),
+            "Invalid Graph layout"
+        );
         map.points.push((n.location.x.into(), n.location.y.into()));
         let mut row = Row::new(id, &n.data.title);
         row.target = Some(id.clone());
@@ -391,9 +412,10 @@ pub fn graph(v: &Vault, cancel: &AtomicBool) -> Result<Results> {
     Ok(Results {
         rows,
         status: format!(
-            "{count} / {} notes · {} links · {unresolved} unresolved",
+            "{count} / {} notes · {} links · {unresolved} unresolved{}",
             specs.len(),
-            map.edges.len()
+            map.edges.len(),
+            metadata_warning(&metadata)
         ),
         map: Some(map),
         base: None,

@@ -663,7 +663,15 @@ impl Browser {
                 let v = self.visual();
                 (
                     k.title(),
-                    format!("{}  {}", v.loc.path, v.status()),
+                    format!(
+                        "{}  {}",
+                        v.loc.path,
+                        if s.flow.writing {
+                            "Saving…"
+                        } else {
+                            v.status()
+                        }
+                    ),
                     v.dirty() || v.conflict,
                 )
             }

@@ -185,7 +185,8 @@ fn palette_rechecks_origin_and_reloaded_feature_flags(cx: &mut TestAppContext) {
     let file = dir.path().join("config.toml");
     fs::write(
         file,
-        "[features]\ngoals='disabled'\ncalendar='disabled'\ntemplates='deleted'\n",
+        "[features]\ngoals='disabled'\ncalendar='disabled'\ntemplates='deleted'\n\
+         bases_view='disabled'\ngraph_view='deleted'\ncanvas_view='disabled'\ndraw_view='deleted'\n",
     )
     .unwrap();
     command(&b, cx, Command::Settings);
@@ -194,18 +195,22 @@ fn palette_rechecks_origin_and_reloaded_feature_flags(cx: &mut TestAppContext) {
     command(&b, cx, Command::Back);
     command(&b, cx, Command::Templates);
     command(&b, cx, Command::Calendar);
+    use crate::browser::visual::Kind::*;
+    for kind in [Bases, Graph, Canvas, Draw] {
+        command(&b, cx, Command::Visual(kind));
+        command(&b, cx, Command::Create(kind));
+    }
     cx.simulate_keystrokes("ctrl-shift-p");
     b.read_with(cx, |b, _| {
         assert!(!b.session.flow.active());
-        assert!(
-            !b.session
-                .palette
-                .as_ref()
-                .unwrap()
-                .rows
-                .iter()
-                .any(|e| e.id.starts_with("calendar") || e.id == "templates")
-        );
+        assert!(!b.session.palette.as_ref().unwrap().rows.iter().any(|e| {
+            e.id.starts_with("calendar")
+                || e.id == "templates"
+                || matches!(
+                    e.command,
+                    Command::Visual(_) | Command::Create(_) | Command::ReturnVisual
+                )
+        }));
     });
 }
 

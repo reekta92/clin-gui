@@ -288,7 +288,8 @@ impl Browser {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |b, e: &MouseDownEvent, _, cx| {
-                    if down(b) {
+                    if down(b) && !b.session.flow.composing(cx) {
+                        b.session.focus = Some(b.focus.workflow.clone());
                         b.begin_gesture(e.position, cx)
                     }
                 }),
@@ -305,8 +306,8 @@ impl Browser {
             }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(move |b, e: &MouseUpEvent, _, cx| {
-                    if up(b) {
+                cx.listener(move |b, e: &MouseUpEvent, w, cx| {
+                    if up(b) && w.is_window_active() {
                         b.drag_visual(e.position, true, cx)
                     }
                 }),

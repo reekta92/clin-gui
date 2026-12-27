@@ -118,6 +118,16 @@ impl Browser {
                 })
                 .unwrap_or(true)
         });
+        cx.observe_window_activation(window, |b, w, cx| {
+            if !w.is_window_active()
+                && let Some(v) = &mut b.session.flow.visual
+                && v.gesture.is_some()
+            {
+                v.stop_gesture();
+                cx.notify();
+            }
+        })
+        .detach();
         let input = cx.new(|cx| TextInput::new(cx));
         let focus = view::Focus::new(cx);
         focus.open.focus(window, cx);
