@@ -348,6 +348,22 @@ impl Browser {
     }
 }
 
+// Skip subpixel segments only for painting. Hit testing and saves use every sample.
+fn stroke_vertices(points: &[XY], pixels_per_unit: f64) -> impl Iterator<Item = XY> + '_ {
+    let threshold = (0.25 / pixels_per_unit).powi(2);
+    let mut previous: Option<XY> = None;
+    points.iter().enumerate().filter_map(move |(i, &point)| {
+        if i + 1 < points.len()
+            && let Some((x, y)) = previous
+            && (point.0 - x).powi(2) + (point.1 - y).powi(2) < threshold
+        {
+            return None;
+        }
+        previous = Some(point);
+        Some(point)
+    })
+}
+
 fn path(
     w: &mut Window,
     p: Projection,
@@ -568,7 +584,8 @@ fn paint(v: &Visual, p: Projection, t: Theme, w: &mut Window, cx: &mut App) {
                 let apply = |q| transform.transform_point(q);
                 match &item.element {
                     DrawElement::Stroke(s) => {
-                        path(w, p, s.points.iter().copied().map(apply), ink(s.color), 2.)
+                        let points = stroke_vertices(&s.points, tr.scale * p.camera.zoom);
+                        path(w, p, points.map(apply), ink(s.color), 2.)
                     }
                     DrawElement::Text(text) => label(
                         w,
@@ -680,5 +697,18 @@ fn paint(v: &Visual, p: Projection, t: Theme, w: &mut Window, cx: &mut App) {
         } else {
             path(w, p, g.points.iter().copied(), ink(v.ink), 2.);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stroke_vertices;
+
+    #[test]
+    fn stroke_projection_keeps_endpoints_and_recovers_detail_on_zoom() {
+        let points = [(0., 0.), (0.1, 0.), (0.2, 0.), (0.3, 0.), (0.3, -0.1)];
+        assert!(stroke_vertices(&points, 1.).eq([points[0], points[3], points[4]]));
+        assert!(stroke_vertices(&points, 4.).eq(points));
+        assert!(stroke_vertices(&points[..2], 1.).eq(points[..2].iter().copied()));
     }
 }
