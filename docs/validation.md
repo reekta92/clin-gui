@@ -1,4 +1,134 @@
-# Phase 4 validation
+# Phase 5 validation
+
+Linux development evidence for GUI `1cb1788` and terminal `97292c9c`, not a release.
+Initial interaction checks used development builds through `11f835c`. Performance
+measurements used `11f835c` except for the final stroke painting probe on `1cb1788`.
+
+The two lockfiles resolve each of these dependencies to exactly the same Git commit:
+
+| Dependency | Development revision |
+| --- | --- |
+| clin-core | [8c24e17](https://github.com/reekta92/clin-core/commit/8c24e170dceff9240abd6436c9d3167df33bed76) |
+| graf-engine | [8cf211b](https://github.com/reekta92/graf/commit/8cf211b29b03982d68564405a3f9ee2b056f91c0) |
+| pinstar-engine | [8174dc5](https://github.com/reekta92/pinstar/commit/8174dc5bd6725100e45429ca5e9e8cfe915b8b71) |
+| draw-rs-engine | [527b0f6](https://github.com/reekta92/draw-rs/commit/527b0f6309932a386372d2c93bd343a3e3d2faa6) |
+
+## Checks and interaction evidence
+
+- Clean local clone outside the workspace: formatting, Clippy with warnings denied,
+  locked tests (66 passed, one ignored), release build and inverse core tree passed.
+  Offline Cargo used a populated cache and shared target directory, without path
+  overrides. Ran the ignored load probe separately in release mode. Production
+  dependency checks found no terminal client or terminal UI in the GUI, and no
+  GPUI or terminal frontend under any of the three engines.
+- Each upstream passed workspace tests, Clippy and independent package verification
+  for its engine. Core passed Rust 1.90 tests (253 passed, one ignored), stable
+  linting and the packaged consumer probe. Terminal passed `scripts/check.sh`
+  (813 tests passed, 12 ignored) and all four `scripts/check_upstream.py` runs.
+- GPUI tests cover the editor save barrier, delayed input and conflicts before
+  switching to Bases, disabled features after profile reload, duplicate titles,
+  changing a property's type, stale note and Base bytes, empty vs cleared values,
+  Canvas extension fields and all-zero positions over undo and two saves, reference
+  swaps to aliases, A → B → A, malformed documents and failed Draw departure.
+- Disposable vaults with separate HOME and XDG roots, writing goals disabled.
+  Two notes titled Weekly had 2 and 1 points. Editing the team note to 3 in GPUI
+  changed the CLI sum of `note.points * 2` from 6 to 8. The Base revision did not
+  change. Both projections resolved `team/Index.md` → `team/Weekly.md`.
+- XTest on Xvfb created a board with text and a relative `../team/Weekly.md`
+  reference and a v2 drawing with a stroke, rectangle and label. CLI validated
+  both. With local edits pending, CLI additions using `--if-match` made both GUI
+  saves report **Conflict**. Disk retained the exact CLI bytes; refresh offered
+  Stay, Save and continue, or Discard and continue.
+- On separate fixture copies, a pseudo-terminal probe caught `tui --open` sending
+  visual files to Markdown autosave. After the terminal fix, reopening kept the
+  JSON intact. Moving the board node and drawing another stroke in the TUI kept
+  existing IDs and order. The GUI reopened both, a clean Ctrl+S preserved exact
+  bytes and CLI validation saw three nodes and five items. CLI writes using the
+  pre-TUI revisions returned `stale_revision` without changing either file.
+- With write bits removed from vault and profile, opened, refreshed and selected
+  in all four workflows. Inotify saw no changes under those directories. Names,
+  sizes, modes, modification and change times matched before/after; no `.clin`.
+  Sampled 1200×780, 720×600 and 480×360 windows. These were permission bits and
+  virtual X11, not a read-only mount or a physical display.
+
+## Warm release measurements
+
+Rust 1.100.1, GPUI 0.3.0, Ryzen 7 7840HS, Linux x86_64, tmpfs. For the worker
+probe run `cargo test --locked --release visual_load_budgets -- --ignored --nocapture`.
+One run, milliseconds. Includes constructing rows and positions, **not** painting.
+Graf cap disabled, orphans included. Dynamic layout runs at most 32 steps.
+
+| Notes | Graph | Base |
+| ---: | ---: | ---: |
+| 0 | 0.07 | — |
+| 1 | 1.15 | — |
+| 50 | 2.62 | 1.93 |
+| 500 | 58.44 | — |
+| 501 | 54.89 | — |
+| 1,000 | 183.65 | — |
+| 1,001 (static) | 43.24 | — |
+| 5,000 (static) | 226.76 | 140.80 |
+| 10,000 (static) | 478.66 | 273.85 |
+
+Loading, validating and preparing a 1,000-node board took 4.95 ms; a single
+100,000-point stroke took 29.11 ms. The probe checks counts and finite graph
+positions, rejects an already-canceled request and checks for no vault initialization.
+
+Xvfb 1280×820, 1200×780 window, software rendering. XTest and XGetImage,
+polling about every 2 ms, with a 30 ms pause after each observed change.
+100 actions per row. Times are input to changed pixels, not GPU frame durations.
+
+| Action | p50 (ms) | p95 (ms) | Max (ms) |
+| --- | ---: | ---: | ---: |
+| Graph list Up/Down, 50 notes | 33.92 | 35.84 | 36.73 |
+| Graph list Up/Down, 5,000 notes | 33.90 | 36.41 | 37.73 |
+| Graph list Up/Down, 10,000 notes | 34.00 | 36.43 | 45.81 |
+| Pan, 1,000-node Canvas | 35.05 | 48.25 | 50.16 |
+| Pan, 100,000-point drawing | 35.36 | 50.51 | 53.51 |
+
+Both pan probes alternated 30-pixel pointer movements with the button held,
+canceled with Escape, then checked Ctrl+S preserved exact bytes without creating
+`.clin`. The drawing used a smooth sampled curve. At `11f835c` its pan p95 was
+109.84 ms. Skipping adjacent samples closer than 0.25 logical pixels **only in
+the painter** more than halved median latency (98.22 → 35.36 ms). The new p95
+missed the 50 ms target by 0.51 ms. Large jagged strokes and extreme zoom can
+still require the full path.
+
+Graph button click to visible Fit control (including reload) took a median
+38.92 ms with 50 notes and 665.00 ms with 10,000 notes over 50 reopenings per
+size. The three 5,000-note timings were 370.38, 368.52 and 346.90 ms. This is
+not the same task as selecting in a loaded list. Idle CPU over three seconds
+in Graph was 0, 1 and 2 process ticks respectively at 100 ticks per second
+for 50, 5,000 and 10,000 notes.
+
+Across 50 Graph open/close cycles, threads and descriptors stayed at 65 and
+71. RSS after cycles 1 / 10 / 25 / 50 (MiB rounded):
+
+| Notes | 1 | 10 | 25 | 50 | High water |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 50 | 292 | 293 | 294 | 294 | 294 |
+| 10,000 | 401 | 538 | 541 | 560 | 564 |
+
+Memory grew substantially early in the large run and did not return to its
+initial level. Profile retained memory before claiming a steady-state budget.
+These are single runs. They do not establish an improvement over the Phase 4
+Commands/editor numbers below; those measurements covered different actions.
+
+## Outstanding before release
+
+- Physical X11 and Wayland, real IME and screen reader behavior, both themes,
+  high DPI, minimum floating sizes, full keyboard/pointer matrix, and macOS
+  and Windows probes. No real read-only mount or network traffic capture.
+- Still needed: repeated vault-switch resource measurements, GPU frame timings,
+  cancellation mid-load at maximum size, repeat Phase 4 inputs on both builds
+  and the full fault-injection matrix. Unsaved boards and drawings have no
+  crash recovery.
+- No registry publication, installer, Nix build or release sign-off. The terminal
+  Nix hashes were calculated but the derivation wasn't run. Keep candidate
+  commits reachable. Recheck lockfiles, packaging and both clients after upstream
+  revisions change. Roll back a failing consumer, not users' documents or journals.
+
+# Phase 4 validation (historical)
 
 Linux development evidence, not release sign-off. GUI `14c382a` (workflows) and
 `c5c8f84` (including workspace changes) and terminal `4c4241b1` use the same

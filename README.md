@@ -1,7 +1,8 @@
 # clin-gui
 
-Read, search and edit [Clin](https://github.com/reekta92/clin-rs) notes, create notes from
-vault templates and link them to local events in a native GPUI window.
+Read, search and edit [Clin](https://github.com/reekta92/clin-rs) notes in a native GPUI
+window. Create notes from templates, link events, query Bases, explore the note graph,
+edit Canvas boards and sketch drawings.
 The desktop app uses [clin-core](https://github.com/reekta92/clin-core) directly.
 No terminal client, service, or sibling checkout is required.
 
@@ -29,12 +30,13 @@ xdg-desktop-portal file chooser backend. Pass `--vault DIR` if no picker is avai
   Core expands configured and command-line paths; picker paths are literal.
 - A failed switch leaves the current vault open. Use **Settings → Reload profile** to
   pick up external configuration changes. Refresh only rereads saved data.
-- Only public Markdown and text files admitted by the profile are listed. Configured sorting,
+- Notes lists only public Markdown and text files admitted by the profile. Configured sorting,
   pinned rows, skipped directories and the outline setting come from core.
 - Browsing and searching do not initialize or write to the vault. No startup migrations,
   draft replay, vault registration or persistent catalog. Refresh reads saved files.
-  Editing, recovery, creating notes, saving events and changing links can write to the
-  vault. Applying settings writes to the shared profile.
+  Editing notes, recovery, saving events, changing links, applying property edits and
+  creating or saving visual files can write to the vault. Applying settings writes to
+  the shared profile.
 
 ## Controls
 
@@ -90,6 +92,58 @@ a missing default profile but does not register or switch the active vault.
 Changes to unrelated fields merge. If another client changed the same field, compare
 the proposed value before choosing **Reload profile**. Reload discards staged changes.
 If the profile was saved but could not be activated, fix access and reload, not Apply.
+
+## Bases, Graph, Canvas and Draw
+
+Open **Commands** (Ctrl+Shift+P) or use the workspace buttons. The profile's
+`[features]` settings `bases_view`, `graph_view`, `canvas_view` and `draw_view` control
+availability. File pickers start in the selected folder. Use **Whole vault** to widen
+the search. Ctrl+F focuses Find; Enter runs it. Use Up/Down in the list and Enter
+to open a file or linked note. **Back to …** in Commands reopens the saved view
+and looks up the previous selection by path or object ID. Ctrl+R reloads from disk.
+
+- **Open Base** selects a `.base` file. Choose a saved view. Cards and Kanban use a
+  list preview; unsupported views aren't editable. Select a Markdown row and choose
+  **Edit** beside a property. **Apply to note** writes that one value immediately;
+  **Clear property** removes the key. Neither changes the Base definition. Formulas,
+  file metadata, compound values and multiline properties are read-only.
+- **Graph** shows saved links and embeds between notes. Check paths when titles
+  match. **To** and **From** focus neighbors. The profile's Graf filters and node
+  limit apply; `max_node = 0` removes the cap. Above 1,000 displayed notes the
+  layout is static. Panning and selection never edit notes or save a layout.
+- **New Canvas** / **Open Canvas** use native `.canvas` files. Add text or a note
+  by vault path. Select a node, choose **Connect**, select another node and apply
+  a label. Drag a node to move it or its lower-right handle to resize it. **Move**
+  takes offsets; **Resize** takes width and height. Links are inert. Missing note
+  references can't be opened. No auto-layout, import or `.pinstar` migration.
+- **New Drawing** / **Open Drawing** use native v2 `.draw` files. Choose a color
+  for new marks, use Pen, Rectangle or Line, or add text. **Enter points** accepts
+  world coordinates such as `10,20 30,40`. Use Select to move or delete an item.
+  Existing arrows, ellipses and diamonds display but have no creation tools.
+  Unsupported versions and unknown fields are rejected, not converted.
+
+In narrow widgets, switch between **Items and details** and **Show workspace**.
+Zoom around the pointer with the wheel, use **Pan** with the arrow keys or drag,
+and choose **Fit** to see everything. Escape cancels a gesture or form first.
+Text fields are single-line (4,096-byte input limit). Spatial labels preview the
+first line. Editing never saves a truncated preview.
+
+### Saving boards and drawings
+
+**Create** writes an empty file once. Enter the full vault-relative path, including
+the suffix, in an existing public folder. Clin won't create folders, follow symlinks
+or replace an existing file on creation. Documents must fit within 16 MiB.
+
+**Save** (Ctrl+S) writes subsequent edits. **There is no autosave or crash recovery
+for unsaved boards and drawings.** Outside a field, Ctrl+Z and Ctrl+Shift+Z undo
+and redo completed changes. History is limited to 40 changes and a 32 MiB undo
+budget measured in encoded bytes. A successful save clears history.
+
+Before leaving dirty work, finish any open form, then save, discard or stay.
+If another client changed the file, Clin keeps your work and refuses to overwrite
+the saved copy. Use **Copy local JSON** to keep a separate copy before discarding
+and refreshing. If publication is uncertain, check the file and recovery status
+before another write. Never delete recovery records to unblock a save.
 
 ## Create a note from a template
 
@@ -198,6 +252,12 @@ on activation. Route new destinations through `Departure::Workflow` and
 for writes that must finish before close. Calendar period and link reads have separate
 cancellation tokens. Keep approval checks with the resource: profile baseline, template
 revision and variables, event store revision, and both note and store for links.
+
+`src/browser/visual.rs` owns the active visual workflow. Its `data` and `document`
+modules prepare projections and edits off the UI thread; `view/visual_view` paints
+them. The lockfile pins headless engines from Graf 1.1.4, Pinstar 1.1.8 and
+Draw 0.1.5 development branches alongside core. See [validation](docs/validation.md)
+for exact revisions and remaining release checks.
 
 GPL-3.0-only. The filter and editor adapt GPUI 0.3.0's Apache-2.0
 [`examples/input.rs`](https://docs.rs/crate/gpui/0.3.0/source/examples/input.rs);
