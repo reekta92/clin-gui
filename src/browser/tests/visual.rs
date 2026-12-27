@@ -1,4 +1,5 @@
 use super::*;
+use crate::browser::visual::{data, document::Version};
 use crate::browser::{
     view::Command,
     visual::{
@@ -8,6 +9,7 @@ use crate::browser::{
     workflow::Confirm,
 };
 use gpui::Context;
+use std::sync::atomic::AtomicBool;
 
 fn act(
     b: &Entity<Browser>,
@@ -243,4 +245,164 @@ fn drawing_keeps_ids_across_saves_and_blocks_external_overwrite(cx: &mut TestApp
         assert!(matches!(&doc.current.model,Model::Draw(d) if d.elements.len()==2));
     });
     assert_eq!(fs::read_to_string(path).unwrap(), external);
+}
+
+#[gpui::test]
+fn rejected_visual_sources_do_not_replace_saved_bytes_or_create_storage(cx: &mut TestAppContext) {
+    let (dir, b, cx) = setup(cx);
+    let root = dir.path().join("a");
+    for (name, source, kind) in [
+        ("Old.draw", r#"{"version":1,"elements":[]}"#, Kind::Draw),
+        (
+            "Extra.draw",
+            r#"{"version":2,"elements":[],"private":true}"#,
+            Kind::Draw,
+        ),
+        (
+            "Broken.canvas",
+            r#"{"nodes":[{"type":"file","id":"n","file":"../outside","x":0,"y":0,"width":5,"height":3}],"edges":[]}"#,
+            Kind::Canvas,
+        ),
+    ] {
+        fs::write(root.join(name), source).unwrap();
+        cx.update(|w, cx| b.update(cx, |b, cx| b.command(&Command::Visual(kind), w, cx)));
+        cx.run_until_parked();
+        act(&b, cx, |b, cx| {
+            let i = b.visual().rows().iter().position(|r| r.id == name).unwrap();
+            b.select_visual(i, cx);
+        });
+        b.read_with(cx, |b, _| {
+            assert!(b.visual().doc.is_none());
+            assert!(b.session.flow.message.is_some());
+        });
+        assert_eq!(fs::read_to_string(root.join(name)).unwrap(), source);
+    }
+    assert!(!root.join(".clin").exists());
+}
+
+#[gpui::test]
+fn canvas_preserves_extensions_across_cascade_undo_two_saves_and_switch(cx: &mut TestAppContext) {
+    let (dir, b, cx) = setup(cx);
+    let path = dir.path().join("a/Board.canvas");
+    let source = r#"{"ext":42,"nodes":[{"type":"text","id":"first","text":"old","x":0,"y":0,"width":50,"height":25,"custom":true},{"type":"text","id":"second","text":"label","x":0,"y":0,"width":50,"height":25}],"edges":[{"id":"link","fromNode":"first","toNode":"second","extra":"edge"}]}"#;
+    fs::write(&path, source).unwrap();
+    fs::write(
+        dir.path().join("b/Board.canvas"),
+        r#"{"nodes":[],"edges":[]}"#,
+    )
+    .unwrap();
+    run(cx, "Open Canvas");
+    cx.simulate_keystrokes("down enter");
+    cx.run_until_parked();
+    workspace::click(cx, "float-widget-canvas");
+    act(&b, cx, |b, cx| b.select_visual(0, cx));
+    edit(&b, cx, Edit::Delete);
+    act(&b, cx, |b, cx| b.visual_history(false, cx));
+    cx.simulate_keystrokes("ctrl-s");
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(&path).unwrap(), source);
+    for text in ["one", "two"] {
+        act(&b, cx, |b, cx| b.select_visual(0, cx));
+        edit(&b, cx, Edit::Text(text.into()));
+        cx.simulate_keystrokes("ctrl-s");
+        cx.run_until_parked();
+        let data: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(data["ext"], 42);
+        assert_eq!(data["nodes"][0]["custom"], true);
+        assert_eq!(data["nodes"][0]["text"], text);
+        assert_eq!(data["nodes"][1]["x"], 0.);
+        assert_eq!(data["edges"][0]["extra"], "edge");
+    }
+    for (folder, count) in [("b", 0), ("a", 3)] {
+        cx.simulate_keystrokes("ctrl-r ctrl-o");
+        cx.simulate_path_prompt_response(|_| Some(vec![dir.path().join(folder)]));
+        cx.run_until_parked();
+        run(cx, "Open Canvas");
+        cx.simulate_keystrokes("down enter");
+        cx.run_until_parked();
+        b.read_with(cx, |b, _| {
+            assert_eq!(b.visual().rows().len(), count);
+            assert!(b.visual().selected().is_none());
+        });
+    }
+}
+
+#[test]
+#[ignore = "large disposable vault; run in release mode"]
+fn visual_load_budgets() {
+    use crate::vault::Vault;
+    use std::time::Instant;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    fs::create_dir(&root).unwrap();
+    let config = dir.path().join("config.toml");
+    fs::write(&config,"[features]\ngoals = \"disabled\"\n[graf]\nmax_node = 0\n[graf.filter]\nshow_orphan = true\n").unwrap();
+    let v = Vault::open(
+        Options {
+            config: Some(config),
+            vault: Some(root.clone()),
+        },
+        None,
+    )
+    .unwrap();
+    let storage = &v.storage;
+    let flag = AtomicBool::new(false);
+    let mut previous = 0usize;
+    for n in [0, 1, 50, 500, 501, 1000, 1001, 5000, 10000] {
+        for i in previous..n {
+            fs::write(
+                root.join(format!("Note{i}.md")),
+                format!(
+                    "---\npoints: 2\n---\n# Note{i}\n[[Note{}]]",
+                    i.saturating_sub(1)
+                ),
+            )
+            .unwrap();
+        }
+        previous = n;
+        let now = Instant::now();
+        let map = data::graph(&v, &flag).unwrap();
+        assert_eq!(map.rows.len(), n);
+        assert!(
+            map.map
+                .unwrap()
+                .points
+                .iter()
+                .all(|(x, y)| x.is_finite() && y.is_finite())
+        );
+        eprintln!("Graph {n}: {:?}", now.elapsed());
+        if matches!(n, 50 | 5000 | 10000) {
+            fs::write(root.join("Plan.base"), BASE).unwrap();
+            let base = storage.load_direct_document("Plan.base").unwrap();
+            let now = Instant::now();
+            let rows = data::base(&v, &base, None, "", &flag).unwrap();
+            assert_eq!(rows.rows.len(), n, "{}", rows.status);
+            eprintln!("Base {n}: {:?}", now.elapsed());
+        }
+    }
+    assert!(data::graph(&v, &AtomicBool::new(true)).is_err());
+    let board = serde_json::json!({"nodes":(0..1000).map(|i|serde_json::json!({"type":"text","id":i.to_string(),"text":"node","x":i,"y":0,"width":100,"height":20})).collect::<Vec<_>>(),"edges":[]});
+    let mut draw = draw_rs_engine::DrawData::default();
+    draw.elements.push(draw_rs_engine::DrawItem::new(
+        draw_rs_engine::DrawElement::Stroke(draw_rs_engine::Stroke {
+            points: (0..100000).map(|n| (n as f64, 1.)).collect(),
+            color: (0, 0, 0),
+        }),
+    ));
+    for (id, kind, text) in [
+        ("Board.canvas", Kind::Canvas, board.to_string()),
+        (
+            "Sketch.draw",
+            Kind::Draw,
+            serde_json::to_string(&draw).unwrap(),
+        ),
+    ] {
+        fs::write(root.join(id), text).unwrap();
+        let now = Instant::now();
+        let snapshot = storage.load_direct_document(id).unwrap();
+        let version = Version::open(&v, kind, &snapshot).unwrap();
+        assert!(!version.rows.is_empty());
+        eprintln!("{id}: {:?}", now.elapsed());
+    }
+    assert!(!root.join(".clin").exists());
 }
