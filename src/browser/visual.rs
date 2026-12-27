@@ -114,6 +114,7 @@ pub struct Gesture {
     pub start: XY,
     pub points: Vec<XY>,
     pub moving: bool,
+    pub resize: Option<XY>,
     pub camera: Camera,
 }
 pub struct Visual {
@@ -570,7 +571,7 @@ impl Browser {
         }
         let v = self.session.vault.clone().unwrap();
         let s = self.visual_mut();
-        if s.stale || s.blocked || !s.loc.kind.enabled(&v) {
+        if s.stale || s.blocked || !s.loc.kind.enabled(&v) || s.gesture.is_some() {
             return;
         }
         let Some(doc) = &s.doc else { return };
@@ -794,13 +795,19 @@ impl Browser {
         }
         match a {
             Escape if s.gesture.is_some() => self.visual_mut().stop_gesture(),
+            _ if s.gesture.is_some() => {}
+            Left | Right | Up | Down if s.tool == Tool::Pan && !focused => self.pan_visual(a),
             Escape if s.connecting.is_some() => self.visual_mut().connecting = None,
             Escape | Notes | Back => self.visual_depart(Destination::Close, cx),
             Quit => self.visual_depart(Destination::Quit, cx),
             Open => self.visual_depart(Destination::Switch, cx),
             Refresh => self.visual_depart(Destination::Load(s.loc.clone()), cx),
             Save => self.save_visual(cx),
-            Filter => s.search.focus_handle(cx).focus(w, cx),
+            Filter => {
+                let input = s.search.focus_handle(cx);
+                self.visual_mut().inspector = true;
+                self.session.focus = Some(input);
+            }
             Enter if focused => self.find_visual(cx),
             Enter if !self.focus.workflow.is_focused(w) => cx.propagate(),
             Enter => {
@@ -830,6 +837,7 @@ impl Browser {
                 });
                 let s = self.visual_mut();
                 s.select(s.shown[n]);
+                s.inspector = true;
                 s.scroll.scroll_to_item(n, ScrollStrategy::Nearest);
             }
             Visual(_) | Create(_) | Calendar | Settings | Templates => {

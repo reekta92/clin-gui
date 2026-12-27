@@ -20,8 +20,8 @@ impl Browser {
         let kind = loc.kind;
         let busy = self.session.flow.job.task.is_some();
         let bounds = self.session.flow.scroll.bounds();
-        let wide = bounds.size.width >= px(665.);
-        let height = (bounds.size.height - px(225.)).clamp(px(200.), px(590.));
+        let wide = bounds.size.width >= px(if kind == Kind::Bases { 550. } else { 665. });
+        let height = (bounds.size.height - px(265.)).clamp(px(200.), px(590.));
         let mut content = stack().child(
             bar()
                 .child(
@@ -156,7 +156,12 @@ impl Browser {
                         ))
                     }))
                 });
-            content=content.child(div().text_xs().text_color(t.muted).child("Save explicitly. Unsaved edits are not recoverable after a crash. Save clears history."));
+            content = content.child(
+                div()
+                    .text_xs()
+                    .text_color(t.muted)
+                    .child("Save clears undo history. Unsaved edits won’t survive a crash."),
+            );
         }
         content = content.child(actions);
         if let Some(base) = &v.results.base {
@@ -217,18 +222,24 @@ impl Browser {
                 if v.doc.is_some() || kind == Kind::Graph {
                     px(159.)
                 } else {
-                    height
+                    height.min(px(51. * v.shown.len() as f32)).min(if wide {
+                        height
+                    } else {
+                        px(204.)
+                    })
                 },
             ));
         }
         let inspector = self.visual_inspector(t, cx);
         if v.doc.is_none() && kind != Kind::Graph {
-            return content.child(if wide {
+            return content.child(if wide && v.selected().is_some() && !loc.picker() {
                 div()
                     .flex()
                     .gap_3()
                     .child(list)
                     .child(inspector.w(px(234.)))
+            } else if loc.picker() {
+                list
             } else {
                 stack().child(list).child(inspector)
             });
@@ -295,6 +306,9 @@ impl Browser {
                 cx,
                 |b, _| b.visual_mut().inspector = !b.visual().inspector,
             ));
+        }
+        if v.tool == Tool::Pan {
+            tools = tools.child("Arrow keys pan");
         }
         if v.connecting.is_some() {
             tools = tools.child("Select a destination node. Esc cancels.");

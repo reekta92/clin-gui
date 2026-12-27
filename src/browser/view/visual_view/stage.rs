@@ -139,6 +139,20 @@ impl Browser {
             v.loc.camera = p.camera;
         }
     }
+    pub(in crate::browser) fn pan_visual(&mut self, action: Command) {
+        let v = self.visual_mut();
+        let p = Projection::new(v, v.bounds.get());
+        let delta = match action {
+            Command::Left => (-40., 0.),
+            Command::Right => (40., 0.),
+            Command::Up => (0., -40.),
+            _ => (0., 40.),
+        };
+        v.loc.camera = Camera {
+            zoom: p.camera.zoom,
+            center: p.world(p.bounds.center() + point(px(delta.0), px(delta.1))),
+        };
+    }
     pub(super) fn center_node(&mut self, i: usize) {
         let v = self.visual_mut();
         let mut c = Projection::new(v, v.bounds.get()).camera;
@@ -154,11 +168,24 @@ impl Browser {
             return;
         }
         let mut moving = false;
+        let mut resize = None;
         if v.tool == Tool::Select {
             if let Some(i) = p.hit(v, start) {
                 if v.connecting.is_some() {
                     self.select_visual(i, cx);
                     return;
+                }
+                if let Some(doc) = &v.doc
+                    && let Model::Canvas(board) = &doc.current.model
+                {
+                    let n = &board.nodes[i];
+                    let (x, y) = n.pos();
+                    let (w, h) = n.size();
+                    if v.loc.selection.as_deref() == Some(n.id())
+                        && (x + w - start.0).hypot(y + h - start.1) * p.camera.zoom <= 14.
+                    {
+                        resize = Some((w, h));
+                    }
                 }
                 v.select(i);
                 moving = v.doc.is_some();
@@ -173,6 +200,7 @@ impl Browser {
             start,
             points: vec![start],
             moving,
+            resize,
             camera: p.camera,
         });
         cx.notify();
@@ -218,8 +246,14 @@ impl Browser {
         if end {
             let g = v.gesture.take().unwrap();
             if g.moving && delta.0.hypot(delta.1) * p.camera.zoom > 2. {
-                self.edit_visual(Edit::Move(delta), cx);
+                v.loc.camera = g.camera;
+                let edit = match g.resize {
+                    Some((w, h)) => Edit::Size((w + delta.0, h + delta.1)),
+                    None => Edit::Move(delta),
+                };
+                self.edit_visual(edit, cx);
             } else if !g.moving && g.points.len() > 1 {
+                v.loc.camera = g.camera;
                 let tool = v.tool;
                 self.edit_visual(Edit::Paint(tool, g.points), cx);
             }
@@ -368,12 +402,20 @@ fn paint(v: &Visual, p: Projection, t: Theme, w: &mut Window, cx: &mut App) {
     if let Some(map) = &v.results.map {
         let rows = v.rows();
         for &(a, b) in &map.edges {
+            let (x, y) = map.points[a];
+            let (x2, y2) = map.points[b];
+            if !p.bounds.intersects(
+                &p.rect(DrawBounds::from_corners(x, y, x2, y2))
+                    .dilate(px(2.)),
+            ) {
+                continue;
+            }
             let highlight = selected(&rows[a].id) || selected(&rows[b].id);
             path(
                 w,
                 p,
                 [map.points[a], map.points[b]],
-                if highlight { t.accent } else { t.edge },
+                if highlight { t.accent } else { t.muted },
                 if highlight { 2. } else { 1. },
             );
         }
@@ -418,7 +460,16 @@ fn paint(v: &Visual, p: Projection, t: Theme, w: &mut Window, cx: &mut App) {
                 let (w, h) = n.size();
                 let b = DrawBounds::from_corners(x, y, x + w, y + h);
                 if selected(n.id()) {
-                    b.translated(offset.0, offset.1)
+                    if v.gesture.as_ref().is_some_and(|g| g.resize.is_some()) {
+                        DrawBounds::from_corners(
+                            x,
+                            y,
+                            x + (w + offset.0).max(1.),
+                            y + (h + offset.1).max(1.),
+                        )
+                    } else {
+                        b.translated(offset.0, offset.1)
+                    }
                 } else {
                     b
                 }
@@ -427,6 +478,12 @@ fn paint(v: &Visual, p: Projection, t: Theme, w: &mut Window, cx: &mut App) {
             for e in &board.edges {
                 let a = nodes[e.from_node.as_str()].center();
                 let b = nodes[e.to_node.as_str()].center();
+                if !p.bounds.intersects(
+                    &p.rect(DrawBounds::from_corners(a.0, a.1, b.0, b.1))
+                        .dilate(px(2.)),
+                ) {
+                    continue;
+                }
                 let mid = ((a.0 + b.0) * 0.5, (a.1 + b.1) * 0.5);
                 let c = if selected(&e.id) { t.warning } else { t.accent };
                 path(w, p, [a, b], c, 2.);
@@ -458,6 +515,15 @@ fn paint(v: &Visual, p: Projection, t: Theme, w: &mut Window, cx: &mut App) {
                     .border_color(if on { t.accent } else { t.muted })
                     .corner_radii(px(4.)),
                 );
+                if on {
+                    w.paint_quad(fill(
+                        Bounds::new(
+                            bounds.bottom_right() - point(px(10.), px(10.)),
+                            size(px(10.), px(10.)),
+                        ),
+                        t.accent,
+                    ));
+                }
                 if bounds.size.width > px(20.) && bounds.size.height > px(13.) {
                     let color = if matches!(n, CanvasNode::File(_)) {
                         t.accent

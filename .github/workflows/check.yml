@@ -15,6 +15,10 @@ jobs:
           cargo tree --locked -e normal,build --prefix none --format '{p}' > deps.txt
           if grep -E '^(clin-rs|ratatui[^ ]*|crossterm|pinstar|graf-rs|draw-rs|mlua|rhai|wasmtime) ' deps.txt; then exit 1; fi
           cargo tree --locked -i clin-core
+          for engine in graf-engine pinstar-engine draw-rs-engine; do
+            cargo tree --locked -p "$engine" --target all -e normal,build --prefix none --format '{p}' > engine-deps.txt
+            if grep -E '^(gpui[^ ]*|clin-rs|ratatui[^ ]*|crossterm|pinstar|graf-rs|draw-rs) ' engine-deps.txt; then exit 1; fi
+          done
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo build --locked
