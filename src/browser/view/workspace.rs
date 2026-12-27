@@ -183,6 +183,7 @@ impl Browser {
         };
         match widget {
             Widget::Folders | Widget::Notes | Widget::Note | Widget::Settings => true,
+            Widget::Visual(k) => k.enabled(v),
             Widget::Calendar => v.config.features.calendar.is_enabled(),
             Widget::Templates => v.config.features.templates.is_enabled(),
             Widget::Recovery => self.session.edit.is_none() || self.session.disk.is_some(),
@@ -195,6 +196,7 @@ impl Browser {
             return false;
         }
         match widget {
+            Widget::Visual(k) => s.flow.visual.as_ref().is_some_and(|x| x.loc.kind == k),
             Widget::Calendar => s.flow.calendar.is_some(),
             Widget::Templates => s.flow.templates.is_some(),
             Widget::Settings => s.flow.settings.is_some(),
@@ -267,9 +269,13 @@ impl Browser {
                         .as_ref()
                         .is_some_and(|f| f.input.focus_handle(cx).is_focused(w))
             }
-            Widget::Calendar | Widget::Templates | Widget::Settings => {
+            Widget::Visual(_) | Widget::Calendar | Widget::Templates | Widget::Settings => {
                 self.focus.workflow.is_focused(w)
                     || s.flow.controls.borrow().values().any(|h| h.is_focused(w))
+                    || s.flow
+                        .visual
+                        .as_ref()
+                        .is_some_and(|v| v.input().focus_handle(cx).is_focused(w))
                     || s.flow
                         .templates
                         .as_ref()
@@ -295,7 +301,7 @@ impl Browser {
                     self.focus.reader.focus(w, cx);
                 }
             }
-            Widget::Calendar | Widget::Templates | Widget::Settings => {
+            Widget::Visual(_) | Widget::Calendar | Widget::Templates | Widget::Settings => {
                 self.focus.workflow.focus(w, cx)
             }
             Widget::Recovery => self.focus.recovery.focus(w, cx),
@@ -339,8 +345,14 @@ impl Browser {
                 self.focus_widget(widget, w, cx);
                 cx.notify();
             }
-            Widget::Calendar | Widget::Templates | Widget::Settings => {
+            Widget::Visual(_) | Widget::Calendar | Widget::Templates | Widget::Settings => {
                 let already = match widget {
+                    Widget::Visual(k) => self
+                        .session
+                        .flow
+                        .visual
+                        .as_ref()
+                        .is_some_and(|x| x.loc.kind == k),
                     Widget::Calendar => self.session.flow.calendar.is_some(),
                     Widget::Templates => self.session.flow.templates.is_some(),
                     Widget::Settings => self.session.flow.settings.is_some(),
@@ -360,23 +372,20 @@ impl Browser {
                     cx.notify();
                     return;
                 }
-                if self.session.flow.active() {
+                let Some(action) = self.widget_action(widget) else {
+                    return;
+                };
+                if self.session.flow.visual.is_some() {
+                    self.visual_depart(visual::Destination::Workflow(action), cx);
+                } else if self.session.flow.active() {
                     if self.session.unsaved(cx) {
                         self.confirm(Confirm::Leave, cx);
                         return;
                     }
-                    self.leave(true, cx);
+                    self.enter_workflow(action, None, cx);
+                } else {
+                    self.command(&action, w, cx);
                 }
-                let action = match widget {
-                    Widget::Calendar if self.session.calendar_return.is_some() => {
-                        Command::ReturnCalendar
-                    }
-                    Widget::Calendar => Command::Calendar,
-                    Widget::Templates => Command::Templates,
-                    Widget::Settings => Command::Settings,
-                    _ => return,
-                };
-                self.command(&action, w, cx);
             }
             Widget::Recovery => {
                 if self.session.review.is_some() || self.session.disk.is_some() {
@@ -391,6 +400,16 @@ impl Browser {
         }
     }
 
+    fn widget_action(&self, widget: Widget) -> Option<Command> {
+        Some(match widget {
+            Widget::Visual(k) => Command::Visual(k),
+            Widget::Calendar if self.session.calendar_return.is_some() => Command::ReturnCalendar,
+            Widget::Calendar => Command::Calendar,
+            Widget::Templates => Command::Templates,
+            Widget::Settings => Command::Settings,
+            _ => return None,
+        })
+    }
     fn workspace_viewport(w: &Window) -> Size<Pixels> {
         let vp = w.viewport_size();
         size(vp.width, (vp.height - px(44.)).max(px(240.)))
@@ -442,7 +461,7 @@ impl Browser {
                 self.session.reading = false;
                 self.session.workspace.close(Widget::Note, true);
             }
-            Widget::Calendar | Widget::Templates | Widget::Settings => {
+            Widget::Visual(_) | Widget::Calendar | Widget::Templates | Widget::Settings => {
                 self.back(true, cx);
                 return;
             }
@@ -491,7 +510,7 @@ impl Browser {
                     cx.notify();
                 }
             }
-            Widget::Calendar | Widget::Templates | Widget::Settings => {
+            Widget::Visual(_) | Widget::Calendar | Widget::Templates | Widget::Settings => {
                 if self.session.edit.is_some()
                     || (self.session.flow.active() && self.session.unsaved(cx))
                 {
@@ -504,14 +523,8 @@ impl Browser {
                 if self.session.flow.active() && !replace_target {
                     self.leave(true, cx);
                 }
-                let action = match widget {
-                    Widget::Calendar if self.session.calendar_return.is_some() => {
-                        Command::ReturnCalendar
-                    }
-                    Widget::Calendar => Command::Calendar,
-                    Widget::Templates => Command::Templates,
-                    Widget::Settings => Command::Settings,
-                    _ => return,
+                let Some(action) = self.widget_action(widget) else {
+                    return;
                 };
                 self.enter_workflow(action, None, cx);
                 if self.session.workspace.contains(widget) && !replace_target {
@@ -553,7 +566,7 @@ impl Browser {
         };
         div().child(
             div()
-                .id(("dock", widget as usize))
+                .id(SharedString::from(format!("dock-{}", widget.id())))
                 .debug_selector(move || format!("dock-{}", widget.id()))
                 .role(Role::Button)
                 .aria_label(format!("{} section", label))
@@ -646,6 +659,14 @@ impl Browser {
                     ("Note", sub, false)
                 }
             }
+            Widget::Visual(k) => {
+                let v = self.visual();
+                (
+                    k.title(),
+                    format!("{}  {}", v.loc.path, v.status()),
+                    v.dirty() || v.conflict,
+                )
+            }
             Widget::Calendar => {
                 let sub = s
                     .flow
@@ -705,7 +726,7 @@ impl Browser {
                     self.reader(t, w, cx).into_any_element()
                 }
             }
-            Widget::Calendar | Widget::Templates | Widget::Settings => {
+            Widget::Visual(_) | Widget::Calendar | Widget::Templates | Widget::Settings => {
                 self.workflow_view(t, w, cx).into_any_element()
             }
             Widget::Recovery => self.recovery_view(t, cx).into_any_element(),
@@ -741,7 +762,7 @@ impl Browser {
         };
         let view = cx.entity();
         let titlebar = div()
-            .id(("titlebar", widget as usize))
+            .id(SharedString::from(format!("titlebar-{}", widget.id())))
             .debug_selector(move || format!("titlebar-{}", widget.id()))
             .flex_1()
             .min_w_0()
@@ -874,7 +895,7 @@ impl Browser {
                     .child(titlebar)
                     .child(
                         div()
-                            .id(("float", widget as usize))
+                            .id(SharedString::from(format!("float-{}", widget.id())))
                             .debug_selector(move || format!("float-{}", widget.id()))
                             .role(Role::Button)
                             .aria_label(if floating {
@@ -899,7 +920,7 @@ impl Browser {
                     .when(show_max, |d| {
                         d.child(
                             div()
-                                .id(("maximize", widget as usize))
+                                .id(SharedString::from(format!("maximize-{}", widget.id())))
                                 .role(Role::Button)
                                 .aria_label(if maximized {
                                     format!("Restore {title}")
@@ -925,7 +946,7 @@ impl Browser {
                     })
                     .child(
                         div()
-                            .id(("close", widget as usize))
+                            .id(SharedString::from(format!("close-{}", widget.id())))
                             .debug_selector(move || format!("close-{}", widget.id()))
                             .role(Role::Button)
                             .aria_label(format!("Close {title}"))
@@ -975,7 +996,7 @@ impl Browser {
         let resize_handle = |edge: ResizeEdge, tag: &'static str| {
             let view = cx.entity();
             div()
-                .id((tag, widget as usize))
+                .id(SharedString::from(format!("{tag}-{}", widget.id())))
                 .absolute()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_drag(FloatResize { widget, edge }, move |_, _, window, cx| {
@@ -997,7 +1018,7 @@ impl Browser {
                 })
         };
         div()
-            .id(("popup", widget as usize))
+            .id(SharedString::from(format!("popup-{}", widget.id())))
             .debug_selector(move || format!("popup-{}", widget.id()))
             .absolute()
             .left(px(rect.x))
@@ -1203,6 +1224,10 @@ impl Browser {
             Widget::Calendar,
             Widget::Templates,
             Widget::Settings,
+            Widget::Visual(visual::Kind::Bases),
+            Widget::Visual(visual::Kind::Graph),
+            Widget::Visual(visual::Kind::Canvas),
+            Widget::Visual(visual::Kind::Draw),
         ];
         div()
             .flex_1()
@@ -1242,7 +1267,7 @@ impl Browser {
                             .filter(|&w| self.widget_available(w))
                             .map(|widget| {
                                 div()
-                                    .id(("launch", widget as usize))
+                                    .id(SharedString::from(format!("launch-{}", widget.id())))
                                     .role(Role::Button)
                                     .aria_label(format!("Open {}", widget.title()))
                                     .cursor_pointer()

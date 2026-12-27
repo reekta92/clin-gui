@@ -16,6 +16,7 @@ mod templates;
 #[cfg(test)]
 mod tests;
 mod view;
+mod visual;
 mod workflow;
 mod workspace;
 pub use view::bind;
@@ -44,6 +45,7 @@ impl Job {
 struct Session {
     vault: Option<Arc<Vault>>,
     flow: workflow::Flow,
+    visual_return: Option<visual::Location>,
     calendar_return: Option<calendar::Location>,
     created: Option<String>,
     palette: Option<workflow::Palette>,

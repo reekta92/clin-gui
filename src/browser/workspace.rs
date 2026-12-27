@@ -13,6 +13,7 @@ pub(super) enum Widget {
     Folders,
     Notes,
     Note,
+    Visual(super::visual::Kind),
     Calendar,
     Templates,
     Settings,
@@ -22,13 +23,22 @@ pub(super) enum Widget {
 impl Widget {
     #[cfg(test)]
     pub const BROWSE: [Self; 3] = [Self::Folders, Self::Notes, Self::Note];
-    pub const WORKFLOWS: [Self; 3] = [Self::Calendar, Self::Templates, Self::Settings];
+    pub const WORKFLOWS: [Self; 7] = [
+        Self::Calendar,
+        Self::Templates,
+        Self::Settings,
+        Self::Visual(super::visual::Kind::Bases),
+        Self::Visual(super::visual::Kind::Graph),
+        Self::Visual(super::visual::Kind::Canvas),
+        Self::Visual(super::visual::Kind::Draw),
+    ];
 
     pub fn title(self) -> &'static str {
         match self {
             Self::Folders => "Folders",
             Self::Notes => "Notes",
             Self::Note => "Note",
+            Self::Visual(k) => k.title(),
             Self::Calendar => "Calendar",
             Self::Templates => "Templates",
             Self::Settings => "Settings",
@@ -41,6 +51,12 @@ impl Widget {
             Self::Folders => "widget-folders",
             Self::Notes => "widget-notes",
             Self::Note => "widget-note",
+            Self::Visual(k) => match k {
+                super::visual::Kind::Bases => "widget-bases",
+                super::visual::Kind::Canvas => "widget-canvas",
+                super::visual::Kind::Draw => "widget-draw",
+                super::visual::Kind::Graph => "widget-graph",
+            },
             Self::Calendar => "widget-calendar",
             Self::Templates => "widget-templates",
             Self::Settings => "widget-settings",

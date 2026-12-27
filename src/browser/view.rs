@@ -2,6 +2,7 @@ use super::*;
 use crate::preview::Block;
 mod editing;
 mod schedule;
+mod visual_view;
 mod workflows;
 mod workspace;
 
@@ -12,6 +13,11 @@ pub(super) enum Command {
     Commands,
     Settings,
     Templates,
+    Visual(visual::Kind),
+    Create(visual::Kind),
+    ReturnVisual,
+    Undo,
+    Redo,
     Calendar,
     Manage,
     Today,
@@ -107,6 +113,8 @@ pub fn bind(cx: &mut App) {
         .map(|(key, action)| KeyBinding::new(key, action, Some("Pane"))),
     );
     cx.bind_keys([
+        KeyBinding::new("ctrl-z", Undo, Some("Visual")),
+        KeyBinding::new("ctrl-shift-z", Redo, Some("Visual")),
         KeyBinding::new("enter", Enter, Some("TextInput")),
         KeyBinding::new("up", Up, Some("Palette")),
         KeyBinding::new("down", Down, Some("Palette")),
@@ -1068,11 +1076,10 @@ impl Render for Browser {
             super::workspace::Widget::Folders,
             super::workspace::Widget::Notes,
             super::workspace::Widget::Note,
-            super::workspace::Widget::Calendar,
-            super::workspace::Widget::Templates,
-            super::workspace::Widget::Settings,
-            super::workspace::Widget::Recovery,
-        ];
+        ]
+        .into_iter()
+        .chain(super::workspace::Widget::WORKFLOWS)
+        .chain([super::workspace::Widget::Recovery]);
         let root = div()
             .id("browser")
             .key_context("Browser")
@@ -1118,7 +1125,6 @@ impl Render for Browser {
                                 .min_w_0()
                                 .children(
                                     dock_widgets
-                                        .into_iter()
                                         .filter(|&widget| self.widget_available(widget))
                                         .map(|widget| self.dock_chip(widget, t, w, cx)),
                                 ),

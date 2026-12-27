@@ -4,6 +4,7 @@ use gpui::{EntityInputHandler, Focusable};
 use std::fs;
 
 mod editing;
+mod visual;
 mod workflows;
 mod workspace;
 

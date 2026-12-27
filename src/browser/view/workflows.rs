@@ -177,7 +177,7 @@ impl Browser {
             .or_insert_with(|| cx.focus_handle().tab_stop(true))
             .clone()
     }
-    fn keyed_control(
+    pub(super) fn keyed_control(
         &self,
         key: SharedString,
         label: SharedString,
@@ -228,7 +228,9 @@ impl Browser {
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let f = &self.session.flow;
-        let title = if f.settings.is_some() {
+        let title = if let Some(v) = &f.visual {
+            v.loc.kind.title()
+        } else if f.settings.is_some() {
             "Settings"
         } else if f.templates.is_some() {
             "New note from template"
@@ -252,6 +254,10 @@ impl Browser {
             );
         } else if let Some(confirm) = f.confirm {
             let (prompt, action) = match confirm {
+                Confirm::Visual => (
+                    "Unsaved work will be lost if discarded.",
+                    "Discard and continue",
+                ),
                 Confirm::Quit => ("Discard unsaved form changes and quit?", "Discard and quit"),
                 Confirm::Leave => ("Discard unsaved form changes?", "Discard changes"),
                 Confirm::Reload => (
@@ -273,7 +279,9 @@ impl Browser {
                     .flex_wrap()
                     .gap_2()
                     .child(self.control(
-                        if confirm == Confirm::DeleteSeries {
+                        if confirm == Confirm::Visual {
+                            "Stay"
+                        } else if confirm == Confirm::DeleteSeries {
                             "Cancel"
                         } else {
                             "Keep editing"
@@ -282,6 +290,12 @@ impl Browser {
                         cx,
                         Self::keep_form,
                     ))
+                    .when(
+                        confirm == Confirm::Visual
+                            && !self.visual().blocked
+                            && !self.visual().stale,
+                        |d| d.child(self.control("Save and continue", t, cx, Self::save_visual)),
+                    )
                     .child(self.control(action, t, cx, Self::accept)),
             );
         } else {
@@ -311,9 +325,11 @@ impl Browser {
                                 .font_weight(FontWeight::BOLD)
                                 .child(title),
                         )
-                        .when(f.calendar.as_ref().is_some_and(|c| c.form.is_none()), |d| {
-                            d.child(self.flow_button("Commands", Command::Commands, t, cx))
-                        }),
+                        .when(
+                            f.visual.as_ref().is_some_and(|v| v.form.is_none())
+                                || f.calendar.as_ref().is_some_and(|c| c.form.is_none()),
+                            |d| d.child(self.flow_button("Commands", Command::Commands, t, cx)),
+                        ),
                 )
                 .when_some(f.message.clone(), |d, m| {
                     d.child(
@@ -333,7 +349,9 @@ impl Browser {
                             .child("Loading…"),
                     )
                 });
-            content = if f.settings.is_some() {
+            content = if f.visual.is_some() {
+                content.child(self.visual_view(t, cx).into_any_element())
+            } else if f.settings.is_some() {
                 content.child(self.settings_view(t, cx).into_any_element())
             } else if f.templates.is_some() {
                 content.child(self.templates_view(t, cx).into_any_element())
@@ -342,7 +360,11 @@ impl Browser {
             }
         }
         div()
-            .key_context("Pane")
+            .key_context(if f.visual.is_some() {
+                "Pane Visual"
+            } else {
+                "Pane"
+            })
             .track_focus(&self.focus.workflow)
             .on_mouse_down(
                 MouseButton::Left,

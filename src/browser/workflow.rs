@@ -9,6 +9,7 @@ use clin_core::{
 
 #[derive(Default)]
 pub(super) struct Flow {
+    pub visual: Option<Box<visual::Visual>>,
     pub settings: Option<Box<ClinConfig>>,
     pub templates: Option<templates::Form>,
     pub calendar: Option<calendar::Calendar>,
@@ -25,6 +26,7 @@ pub(super) struct Flow {
 }
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Confirm {
+    Visual,
     Leave,
     Quit,
     Reload,
@@ -34,7 +36,10 @@ pub(super) enum Confirm {
 
 impl Flow {
     pub fn active(&self) -> bool {
-        self.settings.is_some() || self.templates.is_some() || self.calendar.is_some()
+        self.visual.is_some()
+            || self.settings.is_some()
+            || self.templates.is_some()
+            || self.calendar.is_some()
     }
     pub fn composing(&self, cx: &App) -> bool {
         self.inputs()
@@ -42,7 +47,9 @@ impl Flow {
             .any(|i| i.read(cx).marked_range.is_some())
     }
     fn inputs(&self) -> Vec<&Entity<TextInput>> {
-        if let Some(t) = &self.templates {
+        if let Some(v) = &self.visual {
+            vec![v.input()]
+        } else if let Some(t) = &self.templates {
             vec![&t.title]
         } else if let Some(f) = self.calendar.as_ref().and_then(|c| c.form.as_ref()) {
             f.fields.iter().collect()
@@ -72,6 +79,7 @@ pub(super) struct Entry {
 }
 #[derive(PartialEq)]
 struct Origin {
+    visual: Option<(visual::Location, Option<usize>)>,
     vault: Option<usize>,
     note: Option<String>,
     revision: Option<String>,
@@ -93,6 +101,12 @@ pub(super) struct Palette {
 impl Session {
     fn origin(&self) -> Origin {
         Origin {
+            visual: self.flow.visual.as_ref().map(|v| {
+                (
+                    v.loc.clone(),
+                    v.source.as_ref().map(|s| Arc::as_ptr(s) as usize),
+                )
+            }),
             vault: self.vault.as_ref().map(|v| Arc::as_ptr(v) as usize),
             note: self.selected.clone(),
             revision: self
@@ -122,7 +136,11 @@ impl Session {
             || c.editor.soft_wrap != base.editor.soft_wrap
     }
     pub(super) fn unsaved(&self, cx: &App) -> bool {
-        self.settings_changed()
+        self.flow
+            .visual
+            .as_ref()
+            .is_some_and(|v| v.dirty() || v.form.is_some() || v.editing)
+            || self.settings_changed()
             || self.flow.templates.as_ref().is_some_and(|t| t.dirty(cx))
             || self
                 .flow
@@ -165,6 +183,55 @@ impl Browser {
                 command,
             })
         };
+        if let Some(v) = &s.vault
+            && self.open.task.is_none()
+            && (!s.flow.active()
+                || s.flow
+                    .visual
+                    .as_ref()
+                    .is_some_and(|x| x.form.is_none() && !x.editing))
+        {
+            use visual::Kind::*;
+            for (kind, id, label) in [
+                (Bases, "bases.open", "Open Base"),
+                (Graph, "graph.open", "Graph"),
+                (Canvas, "canvas.open", "Open Canvas"),
+                (Draw, "draw.open", "Open Drawing"),
+            ] {
+                if kind.enabled(v) {
+                    add(id, label, "", Visual(kind));
+                }
+            }
+            if Canvas.enabled(v) {
+                add("canvas.new", "New Canvas", "", Create(Canvas));
+            }
+            if Draw.enabled(v) {
+                add("draw.new", "New Drawing", "", Create(Draw));
+            }
+            if let Some(loc) = &s.visual_return
+                && !s.flow.active()
+                && loc.kind.enabled(v)
+            {
+                add(
+                    "visual.return",
+                    match loc.kind {
+                        Bases => "Back to Bases",
+                        Graph => "Back to Graph",
+                        Canvas => "Back to Canvas",
+                        Draw => "Back to Drawing",
+                    },
+                    "",
+                    ReturnVisual,
+                );
+            }
+            if let Some(x) = &s.flow.visual {
+                add("notes", "Return to notes", "Esc", Notes);
+                add("refresh", "Refresh", "Ctrl+R", Refresh);
+                if x.dirty() {
+                    add("save", "Save", "Ctrl+S", Save);
+                }
+            }
+        }
         if let Some(cal) = &s.flow.calendar {
             if cal.form.is_none() {
                 add(
@@ -379,7 +446,17 @@ impl Browser {
             return true;
         }
         if !self.session.flow.active()
-            && matches!(a, Settings | Templates | Calendar | ReturnCalendar | Manage)
+            && matches!(
+                a,
+                Visual(_)
+                    | Create(_)
+                    | ReturnVisual
+                    | Settings
+                    | Templates
+                    | Calendar
+                    | ReturnCalendar
+                    | Manage
+            )
         {
             if self.entries(cx).iter().any(|e| e.command == a) {
                 self.depart(edit::Departure::Workflow(a), cx);
@@ -398,6 +475,7 @@ impl Browser {
             || self.focus.reader.is_focused(w)
             || self.input.focus_handle(cx).is_focused(w);
         if browse_focused
+            && flow.visual.is_none()
             && flow.confirm.is_none()
             && !flow.composing(cx)
             && !matches!(
@@ -415,6 +493,13 @@ impl Browser {
             if a == Escape {
                 field.update(cx, |i, cx| i.escape(w, cx));
             }
+            return true;
+        }
+        if flow.visual.is_some()
+            && flow.confirm.is_none()
+            && !matches!(a, Next | Prev | Home | End | PageUp | PageDown)
+        {
+            self.visual_key(a, w, cx);
             return true;
         }
         match a {
@@ -472,10 +557,25 @@ impl Browser {
     ) {
         let s = &mut self.session;
         let Some(v) = s.vault.clone() else { return };
+        let kind = match a {
+            Visual(k) | Create(k) => Some(k),
+            ReturnVisual => s.visual_return.as_ref().map(|l| l.kind),
+            _ => None,
+        };
+        if kind.is_some_and(|k| !k.enabled(&v) || matches!(a, Create(_)) && !k.writable())
+            || (a == ReturnVisual && kind.is_none())
+        {
+            return;
+        }
         s.menu = None;
         s.focus = Some(self.focus.workflow.clone());
         s.flow = Flow::default();
         let widget = match a {
+            Visual(_) | Create(_) | ReturnVisual => {
+                let k = kind.unwrap();
+                self.start_visual(k, a, cx);
+                workspace::Widget::Visual(k)
+            }
             Settings => {
                 s.flow.settings = Some(Box::new(v.config.clone()));
                 workspace::Widget::Settings
@@ -502,6 +602,10 @@ impl Browser {
         {
             return true;
         }
+        if self.session.flow.visual.is_some() && self.session.unsaved(cx) {
+            self.visual_depart(visual::Destination::Quit, cx);
+            return true;
+        }
         if self.session.unsaved(cx) {
             self.confirm(Confirm::Quit, cx);
             return true;
@@ -515,6 +619,9 @@ impl Browser {
         cx.notify();
     }
     pub fn keep_form(&mut self, cx: &mut Context<Self>) {
+        if let Some(v) = &mut self.session.flow.visual {
+            v.next = None;
+        }
         self.session.flow.confirm = None;
         self.session.flow.follow.set(true);
         self.session.focus = self
@@ -534,6 +641,11 @@ impl Browser {
     }
     pub fn accept(&mut self, cx: &mut Context<Self>) {
         match self.session.flow.confirm.take() {
+            Some(Confirm::Visual) => {
+                if let Some(next) = self.visual_mut().next.take() {
+                    self.finish_visual(next, cx);
+                }
+            }
             Some(Confirm::Leave) => self.leave(false, cx),
             Some(Confirm::Quit) => cx.quit(),
             Some(Confirm::Reload) => self.profile(false, cx),
@@ -543,6 +655,10 @@ impl Browser {
         }
     }
     pub fn back(&mut self, all: bool, cx: &mut Context<Self>) {
+        if self.session.flow.visual.is_some() {
+            self.visual_depart(visual::Destination::Close, cx);
+            return;
+        }
         if self
             .session
             .flow
@@ -718,6 +834,7 @@ impl Browser {
                         }
                         .into(),
                     );
+                    s.visual_return=None;
                     s.vault = Some(v);
                     b.refresh(cx);
                 }
