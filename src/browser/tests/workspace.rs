@@ -88,6 +88,24 @@ fn drag(cx: &mut VisualTestContext, from: Point<Pixels>, to: Point<Pixels>) {
 }
 
 #[gpui::test]
+fn compact_panels_follow_keyboard_and_return_focus(cx: &mut TestAppContext) {
+    let (dir, b, cx) = setup(cx);
+    cx.simulate_window_resize(cx.window_handle(), size(px(480.), px(360.)));
+    click(cx, "panels");
+    cx.simulate_keystrokes("tab end");
+    cx.run_until_parked();
+    assert!(b.read_with(cx, |b, _| b.session.panel_scroll.offset().y < px(0.)));
+    cx.simulate_keystrokes("escape");
+    assert!(b.read_with(cx, |b, _| b.session.panels.is_none()));
+    click(cx, "panels");
+    cx.simulate_keystrokes("down tab enter");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("widget-note").is_some());
+    assert!(b.read_with(cx, |b, _| b.session.panels.is_none()));
+    assert!(!dir.path().join("a/.clin").exists());
+}
+
+#[gpui::test]
 fn search_tiles_below_editor_then_floats_restores_and_docks(cx: &mut TestAppContext) {
     let (_dir, b, cx) = setup(cx);
     cx.simulate_keystrokes("ctrl-e ctrl-e");

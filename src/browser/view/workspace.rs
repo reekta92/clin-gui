@@ -464,7 +464,7 @@ impl Browser {
         {
             return;
         }
-        self.session.panels = false;
+        self.session.panels = None;
         if self.session.workspace.contains(widget) {
             if self.session.workspace.dock(widget, drop.target, drop.zone) {
                 self.focus_widget(widget, w, cx);
@@ -542,7 +542,7 @@ impl Browser {
                 .aria_label(format!("{label} section"))
                 .aria_selected(open)
                 .focusable()
-                .tab_stop(self.session.panels)
+                .tab_stop(false)
                 .cursor_pointer()
                 .flex()
                 .items_center()
@@ -561,7 +561,7 @@ impl Browser {
                 })
                 .hover(move |d| d.bg(t.cap).text_color(t.accent))
                 .on_click(cx.listener(move |b, _, w, cx| {
-                    b.session.panels = false;
+                    b.session.panels = None;
                     b.open_widget(widget, w, cx);
                     cx.notify();
                 }))
@@ -580,11 +580,64 @@ impl Browser {
         )
     }
 
-    pub(super) fn panel_menu(&self, t: Theme, w: &Window, cx: &Context<Self>) -> impl IntoElement {
-        let widgets = Widget::BROWSE
+    fn panel_widgets(&self) -> impl Iterator<Item = Widget> {
+        Widget::BROWSE
             .into_iter()
             .chain(Widget::WORKFLOWS)
-            .chain([Widget::Recovery]);
+            .chain([Widget::Recovery])
+            .filter(|&widget| self.widget_available(widget))
+    }
+
+    pub(super) fn panel_command(
+        &mut self,
+        action: Command,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        use Command::*;
+        let cursor = self.session.panels.unwrap();
+        let count = self.panel_widgets().count();
+        let last = count + 1;
+        let next = match action {
+            Next | Down => (cursor + 1) % (last + 1),
+            Prev | Up => cursor.checked_sub(1).unwrap_or(last),
+            Home => 0,
+            End => last,
+            _ => {
+                self.session.panels = None;
+                self.focus.panels.focus(w, cx);
+                cx.notify();
+                if action == Enter {
+                    let widget = self.panel_widgets().nth(cursor);
+                    if let Some(widget) = widget {
+                        self.open_widget(widget, w, cx);
+                    } else {
+                        self.command(
+                            if cursor == count {
+                                &ResetLayout
+                            } else {
+                                &Refresh
+                            },
+                            w,
+                            cx,
+                        );
+                    }
+                    return true;
+                }
+                return matches!(action, Escape | Panels);
+            }
+        };
+        self.session.panels = Some(next);
+        self.session
+            .panel_scroll
+            .scroll_to_item(1 + next.min(count));
+        cx.notify();
+        true
+    }
+
+    pub(super) fn panel_menu(&self, t: Theme, w: &Window, cx: &Context<Self>) -> impl IntoElement {
+        let cursor = self.session.panels.unwrap();
+        let count = self.panel_widgets().count();
         div()
             .absolute()
             .top(px(if compact(w) { 40. } else { 48. }))
@@ -596,6 +649,9 @@ impl Browser {
             .child(
                 div()
                     .id("panel-menu")
+                    .track_focus(&self.focus.panel_menu)
+                    .key_context("Pane")
+                    .track_scroll(&self.session.panel_scroll)
                     .occlude()
                     .overflow_y_scroll()
                     .bg(t.panel)
@@ -605,15 +661,20 @@ impl Browser {
                     .border_color(t.rule)
                     .p_2()
                     .on_mouse_down_out(cx.listener(|b, _, _, cx| {
-                        b.session.panels = false;
+                        b.session.panels = None;
                         cx.notify()
                     }))
                     .child(t.label("Panels").px_3().py_2())
-                    .children(
-                        widgets
-                            .filter(|&widget| self.widget_available(widget))
-                            .map(|widget| self.dock_chip(widget, t, w, cx)),
-                    )
+                    .children(self.panel_widgets().enumerate().map(|(i, widget)| {
+                        self.dock_chip(widget, t, w, cx)
+                            .rounded(px(4.))
+                            .border_1()
+                            .border_color(if i == cursor {
+                                t.accent
+                            } else {
+                                transparent_black()
+                            })
+                    }))
                     .child(
                         div()
                             .border_t_1()
@@ -622,8 +683,14 @@ impl Browser {
                             .mt_2()
                             .flex()
                             .flex_col()
-                            .child(self.button("Reset layout", Command::ResetLayout, t, cx))
-                            .child(self.button("Refresh", Command::Refresh, t, cx)),
+                            .child(
+                                self.button("Reset layout", Command::ResetLayout, t, cx)
+                                    .when(cursor == count, |d| d.border_color(t.accent)),
+                            )
+                            .child(
+                                self.button("Refresh", Command::Refresh, t, cx)
+                                    .when(cursor == count + 1, |d| d.border_color(t.accent)),
+                            ),
                     ),
             )
     }
@@ -750,7 +817,11 @@ impl Browser {
                 d.child(
                     self.button("Panels", Command::Panels, t, cx)
                         .debug_selector(|| "panels".into())
-                        .when(s.panels, |d| d.bg(t.selected).text_color(t.accent)),
+                        .track_focus(&self.focus.panels)
+                        .aria_expanded(s.panels.is_some())
+                        .when(s.panels.is_some(), |d| {
+                            d.bg(t.selected).text_color(t.accent)
+                        }),
                 )
             })
             .when(!small, |d| {

@@ -132,6 +132,8 @@ pub(super) struct Focus {
     pub(super) reader: FocusHandle,
     pub(super) workflow: FocusHandle,
     pub(super) recovery: FocusHandle,
+    panels: FocusHandle,
+    panel_menu: FocusHandle,
     cancel_edit: FocusHandle,
     enable_edit: FocusHandle,
 }
@@ -146,6 +148,8 @@ impl Focus {
             reader: handle(),
             workflow: handle(),
             recovery: handle(),
+            panels: handle(),
+            panel_menu: cx.focus_handle(),
             cancel_edit: handle(),
             enable_edit: handle(),
         }
@@ -306,22 +310,35 @@ impl Browser {
                 _ => return,
             }
         }
-        if self.session.panels {
-            self.session.panels = false;
-            cx.notify();
-            if matches!(action, Escape | Panels) {
-                return;
-            }
+        if self.session.panels.is_some() && self.panel_command(*action, window, cx) {
+            return;
         }
-        if *action == Panels
+        if matches!(action, Panels | ResetLayout)
             && self.session.vault.is_some()
             && self.session.palette.is_none()
-            && self.session.disclosure.is_none()
             && self.session.flow.confirm.is_none()
             && !self.session.flow.writing
             && !self.session.resolving
         {
-            self.session.panels = true;
+            let s = &mut self.session;
+            if *action == Panels {
+                s.panels = Some(0);
+                s.panel_scroll.set_offset(Default::default());
+                self.focus.panel_menu.focus(window, cx);
+            } else {
+                s.workspace.reset();
+                s.folders = false;
+                s.reading = s.edit.is_some();
+                if s.flow.active() {
+                    self.focus.workflow.focus(window, cx);
+                } else if s.review.is_some() || s.disk.is_some() {
+                    self.focus.recovery.focus(window, cx);
+                } else if let Some(e) = &s.edit {
+                    e.body.focus_handle(cx).focus(window, cx);
+                } else {
+                    self.focus.notes.focus(window, cx);
+                }
+            }
             cx.notify();
             return;
         }
@@ -374,12 +391,6 @@ impl Browser {
             ToggleNote if s.vault.is_some() => {
                 self.toggle_widget(super::workspace::Widget::Note, window, cx);
                 return;
-            }
-            ResetLayout if s.vault.is_some() => {
-                s.workspace.reset();
-                s.folders = false;
-                s.reading = false;
-                self.focus.notes.focus(window, cx);
             }
             Folders => {
                 if !s.workspace.customized && !wide(window) {
@@ -1467,7 +1478,7 @@ impl Render for Browser {
             })
             .when(active, |d| d.child(self.workspace_view(t, w, cx)))
         };
-        root.when(s.panels && !cx.has_active_drag(), |d| {
+        root.when(s.panels.is_some() && !cx.has_active_drag(), |d| {
             d.child(self.panel_menu(t, w, cx))
         })
         .when(s.disclosure.is_some(), |d| {
