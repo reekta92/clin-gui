@@ -687,9 +687,7 @@ impl Browser {
                             .text_color(t.accent),
                     )
                     .child(div().truncate().child(name))
-                    .when(!small, |d| {
-                        d.child(Icon::Down.draw(t.muted).size(px(13.)).text_color(t.muted))
-                    }),
+                    .when(!small, |d| d.child(Icon::Down.draw(t.muted).size(px(13.)))),
             )
             .when(active, |d| {
                 d.when(!small, |d| {
@@ -1016,10 +1014,16 @@ impl Browser {
                     .border_b_1()
                     .border_color(t.edge)
                     .child(titlebar)
+                    .when(
+                        Widget::WORKFLOWS.contains(&widget)
+                            && self.session.flow.confirm.is_none()
+                            && !self.session.flow.writing,
+                        |d| d.child(self.workflow_back(t, cx)),
+                    )
                     .when(widget == Widget::Note && !narrow, |d| {
                         d.child(self.note_actions(t, w, cx))
                     })
-                    .when(inline_search, |d| d.child(self.search_bar(t, cx)))
+                    .when(inline_search, |d| d.child(self.search_bar(t)))
                     .when(
                         widget == Widget::Notes && !searching && t.size.width >= px(228.),
                         |d| {

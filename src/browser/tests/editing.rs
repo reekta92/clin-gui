@@ -60,7 +60,10 @@ fn checkpoint_then_idle_save_and_undo(cx: &mut TestAppContext) {
     let (dir, b, cx) = setup(cx);
     let path = dir.path().join("a/personal/weekly.md");
     start(&b, cx);
+    let status =
+        |cx: &VisualTestContext| b.read_with(cx, |b, _| b.session.edit.as_ref().unwrap().status());
     cx.simulate_input("edited ");
+    assert_eq!(status(cx), "Unsaved");
     clock.advance_clock(Duration::from_millis(1999));
     cx.run_until_parked();
     assert!(b.read_with(cx, |b, _| {
@@ -73,9 +76,11 @@ fn checkpoint_then_idle_save_and_undo(cx: &mut TestAppContext) {
             .unwrap()
     }));
     assert!(!fs::read_to_string(&path).unwrap().contains("edited"));
+    assert_eq!(status(cx), "Draft checkpointed");
     clock.advance_clock(Duration::from_millis(1));
     cx.run_until_parked();
     assert!(fs::read_to_string(&path).unwrap().contains("edited"));
+    assert_eq!(status(cx), "Saved");
     assert!(!b.read_with(cx, |b, _| {
         b.session
             .vault

@@ -232,6 +232,8 @@ impl Edit {
             "Discarding…"
         } else if self.publishing() {
             "Saving…"
+        } else if self.dirty && self.checkpoint == Some(self.generation) {
+            "Draft checkpointed"
         } else if self.dirty {
             "Unsaved"
         } else {

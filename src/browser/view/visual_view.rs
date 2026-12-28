@@ -19,31 +19,9 @@ impl Browser {
         let loc = &v.loc;
         let kind = loc.kind;
         let busy = self.session.flow.job.task.is_some();
-        let bounds = self.session.flow.scroll.bounds();
-        let wide = bounds.size.width >= px(if kind == Kind::Bases { 550. } else { 665. });
-        let height = (bounds.size.height - px(265.)).clamp(px(200.), px(590.));
-        let mut content = stack().child(
-            bar()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(loc.path.clone()),
-                )
-                .child(
-                    div()
-                        .id("visual-status")
-                        .role(Role::Status)
-                        .text_color(if v.dirty() || v.conflict {
-                            t.warning
-                        } else {
-                            t.muted
-                        })
-                        .child(if busy { "Working…" } else { v.status() }),
-                ),
-        );
+        let wide = t.size.width >= px(if kind == Kind::Bases { 600. } else { 740. });
+        let height = (t.size.height - px(if wide { 184. } else { 230. })).max(px(180.));
+        let mut content = stack();
         if let Some(form) = &v.form {
             content = content.child(form.caption.clone());
             if busy {
@@ -109,9 +87,15 @@ impl Browser {
         if busy {
             return content;
         }
-        let mut actions = bar().child(self.control("Refresh", t, cx, |b, cx| {
-            b.visual_depart(Destination::Load(b.visual().loc.clone()), cx)
-        }));
+        let mut actions = bar()
+            .bg(t.rail)
+            .px_3()
+            .py_1()
+            .border_b_1()
+            .border_color(t.edge)
+            .child(self.control("Refresh", t, cx, |b, cx| {
+                b.visual_depart(Destination::Load(b.visual().loc.clone()), cx)
+            }));
         if loc.picker() {
             if !loc.folder.is_empty() {
                 actions = actions.child(self.control("Whole vault", t, cx, move |b, cx| {
@@ -141,7 +125,11 @@ impl Browser {
         if let Some(doc) = &v.doc {
             actions = actions
                 .when(v.dirty() && !v.blocked && !v.stale, |d| {
-                    d.child(self.control("Save", t, cx, Self::save_visual))
+                    d.child(
+                        self.control("Save", t, cx, Self::save_visual)
+                            .bg(t.key)
+                            .text_color(t.key_ink),
+                    )
                 })
                 .when(!doc.undo.is_empty(), |d| {
                     d.child(self.control("Undo", t, cx, |b, cx| b.visual_history(false, cx)))
@@ -156,13 +144,36 @@ impl Browser {
                         ))
                     }))
                 });
-            content = content.child(
-                div()
-                    .text_xs()
-                    .text_color(t.muted)
-                    .child("Save clears undo history. Unsaved edits won’t survive a crash."),
-            );
         }
+        let status = t
+            .footer()
+            .id("visual-status")
+            .role(Role::Status)
+            .child(
+                div()
+                    .text_color(if v.conflict {
+                        t.warning
+                    } else if v.dirty() {
+                        t.accent
+                    } else {
+                        t.muted
+                    })
+                    .child(v.status()),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(v.results.status.clone()),
+            )
+            .when(v.doc.is_some(), |d| {
+                d.child(
+                    div()
+                        .flex_shrink_1()
+                        .child("No crash recovery. Saving clears undo history."),
+                )
+            });
         content = content.child(actions);
         if let Some(base) = &v.results.base {
             content = content.child(bar().children(base.views.iter().enumerate().map(
@@ -184,12 +195,10 @@ impl Browser {
                 },
             )));
         }
-        if !v.results.status.is_empty() {
-            content = content.child(div().text_color(t.muted).child(v.results.status.clone()));
-        }
         let mut list = stack().flex_1().child(
             div()
                 .flex()
+                .m_2()
                 .items_center()
                 .gap_1()
                 .child(
@@ -204,10 +213,10 @@ impl Browser {
             && base.table
         {
             list = list.child(
-                div().flex().gap_2().px_2().text_color(t.muted).children(
+                div().flex().gap_2().px_2().py_1().bg(t.cap).children(
                     base.labels
                         .iter()
-                        .map(|name| div().flex_1().min_w_0().truncate().child(name.clone())),
+                        .map(|name| t.label(name).flex_1().min_w_0()),
                 ),
             );
         }
@@ -232,19 +241,25 @@ impl Browser {
         }
         let inspector = self.visual_inspector(t, cx);
         if v.doc.is_none() && kind != Kind::Graph {
-            return content.child(if wide && v.selected().is_some() && !loc.picker() {
-                div()
-                    .flex()
-                    .gap_3()
-                    .child(list)
-                    .child(inspector.w(px(234.)))
-            } else if loc.picker() {
-                list
-            } else {
-                stack().child(list).child(inspector)
-            });
+            return content
+                .child(if wide && v.selected().is_some() && !loc.picker() {
+                    div().flex().gap_3().child(list).child(
+                        inspector
+                            .w(px(265.))
+                            .p_3()
+                            .bg(t.rail)
+                            .border_l_1()
+                            .border_color(t.edge),
+                    )
+                } else if loc.picker() {
+                    list
+                } else {
+                    stack().child(list).child(inspector.p_3().bg(t.rail))
+                })
+                .child(status);
         }
         let mut tools = bar()
+            .px_2()
             .child(self.control("Fit", t, cx, |b, _| {
                 b.visual_mut().loc.camera = Default::default()
             }))
@@ -313,15 +328,23 @@ impl Browser {
         if v.connecting.is_some() {
             tools = tools.child("Select a destination node. Esc cancels.");
         }
-        let side = stack().child(list).child(inspector);
+        let side = stack()
+            .bg(t.rail)
+            .border_l_1()
+            .border_color(t.edge)
+            .child(list)
+            .child(inspector.p_3());
         let stage = self.visual_stage(t, cx).h(height).flex_1().min_w_0();
-        content.child(tools).child(if wide {
-            div().flex().gap_2().child(stage).child(side.w(px(242.)))
-        } else if v.inspector {
-            side
-        } else {
-            div().flex().child(stage)
-        })
+        content
+            .child(tools)
+            .child(if wide {
+                div().flex().gap_2().child(stage).child(side.w(px(265.)))
+            } else if v.inspector {
+                side
+            } else {
+                div().flex().child(stage)
+            })
+            .child(status)
     }
 
     fn visual_list(&self, t: Theme, cx: &Context<Self>) -> UniformList {
@@ -374,8 +397,12 @@ impl Browser {
                             .justify_center()
                             .border_b_1()
                             .border_color(t.edge)
-                            .when(active, |d| d.bg(t.selected).font_weight(FontWeight::BOLD))
-                            .hover(move |d| d.bg(t.rail))
+                            .when(active, |d| {
+                                d.bg(t.selected)
+                                    .text_color(t.accent)
+                                    .font_weight(FontWeight::SEMIBOLD)
+                            })
+                            .hover(move |d| d.bg(t.cap))
                             .child(line)
                             .when(detail != row.label, |d| {
                                 d.child(

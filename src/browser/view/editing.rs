@@ -114,6 +114,9 @@ impl Browser {
             {
                 s.cancel_jump();
                 s.search = None;
+                if s.workspace.maximized == Some(Widget::Notes) {
+                    s.workspace.maximized = None;
+                }
                 if let Some(e) = &s.edit {
                     s.reading = true;
                     e.body.focus_handle(cx).focus(w, cx);
@@ -368,7 +371,7 @@ impl Browser {
             )
     }
 
-    pub(super) fn search_bar(&self, t: Theme, cx: &Context<Self>) -> Div {
+    fn search_status(&self) -> String {
         let s = &self.session;
         let search = s.search.as_ref().unwrap();
         let mut status = format!("Saved text · {}", search.status);
@@ -378,11 +381,22 @@ impl Browser {
         if search.truncated {
             status.push_str(" · limited");
         }
-        let scope = if s.tree.scope.is_empty() {
+        status.push_str("    ");
+        status.push_str(if s.tree.scope.is_empty() {
             "All notes"
         } else {
             &s.tree.scope
-        };
+        });
+        if !s.query.is_empty() {
+            status.push_str(&format!(" · Filter: {}", s.query));
+        }
+        status
+    }
+
+    pub(super) fn search_bar(&self, t: Theme) -> Div {
+        let s = &self.session;
+        let search = s.search.as_ref().unwrap();
+        let status = self.search_status();
         let narrow = t.size.width < px(560.);
         div()
             .flex()
@@ -406,7 +420,7 @@ impl Browser {
                     .border_1()
                     .border_color(t.rule)
                     .in_focus(move |d| d.border_color(t.accent))
-                    .child(Icon::Search.draw(t.muted).text_color(t.accent))
+                    .child(Icon::Search.draw(t.accent))
                     .child(div().flex_1().min_w_0().child(search.input.clone())),
             )
             .when(!narrow, |d| {
@@ -421,18 +435,6 @@ impl Browser {
                         .child(Icon::Lock.draw(t.muted).size(px(14.)))
                         .child(div().truncate().child(status)),
                 )
-            })
-            .when(t.size.width > px(760.), |d| {
-                d.child(div().truncate().text_xs().text_color(t.muted).child(
-                    if s.query.is_empty() {
-                        scope.to_string()
-                    } else {
-                        format!("{scope} · {}", s.query)
-                    },
-                ))
-            })
-            .when(narrow, |d| {
-                d.child(self.button("Close", Command::CloseSearch, t, cx))
             })
     }
 
@@ -457,22 +459,14 @@ impl Browser {
             .flex()
             .flex_col()
             .when(narrow, |d| {
-                d.child(self.search_bar(t, cx)).child(
+                d.child(self.search_bar(t)).child(
                     div()
                         .text_xs()
                         .text_color(t.muted)
                         .px_3()
                         .py_1()
                         .truncate()
-                        .child(format!(
-                            "Saved text · {}{}",
-                            search.status,
-                            if search.errors > 0 {
-                                format!(" · {} failed", search.errors)
-                            } else {
-                                String::new()
-                            }
-                        )),
+                        .child(self.search_status()),
                 )
             })
             .when(!narrow, |d| {
@@ -633,7 +627,50 @@ impl Browser {
                 MouseButton::Left,
                 cx.listener(|b, _, w, cx| b.focus.recovery.focus(w, cx)),
             );
-        let text = if let Some(r) = &s.review {
+        let wide = t.size.width >= px(750.);
+        let source = |label: &'static str, text: &str| {
+            let end = text.floor_char_boundary(32768);
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .border_1()
+                .border_color(t.edge)
+                .child(
+                    div()
+                        .bg(t.rail)
+                        .px_3()
+                        .py_2()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(label),
+                )
+                .when(end < text.len(), |d| {
+                    d.child(
+                        div()
+                            .px_3()
+                            .text_color(t.warning)
+                            .child("Showing first 32 KiB."),
+                    )
+                })
+                .child(
+                    div()
+                        .id(label)
+                        .flex_1()
+                        .overflow_y_scroll()
+                        .p_3()
+                        .font_family(t.fonts.mono)
+                        .line_height(px(22.))
+                        .child(text[..end].to_owned()),
+                )
+        };
+        let mut columns = div()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .when(!wide, |d| d.flex_col());
+        if let Some(r) = &s.review {
             let record = &r.record;
             let status = record.status();
             let message = match status {
@@ -651,18 +688,46 @@ impl Browser {
                     "Unsupported recovery data retained. Use Clin maintenance or terminal repair."
                 }
             };
+            if r.confirm {
+                return pane.justify_center().items_center().bg(t.canvas).child(
+                    div().w_full().max_w(px(555.)).p_4().rounded_lg().bg(t.panel).border_1().border_color(t.rule)
+                        .child(div().text_lg().font_weight(FontWeight::BOLD).child("Discard this recovery record?"))
+                        .child(div().py_3().child(format!("This permanently removes the draft for {}. The saved note is unchanged.",record.id())))
+                        .child(div().flex().justify_between()
+                            .child(self.button("Keep draft",Cancel,t,cx))
+                            .child(self.button("Confirm discard",Discard,t,cx))));
+            }
             pane = pane
-                .child(format!(
-                    "Recovery {} of {}   {}",
-                    r.index + 1,
-                    record.count,
-                    record.id()
-                ))
-                .child(if r.confirm {
-                    "Permanently discard only this recovery record?"
-                } else {
-                    message
-                })
+                .child(
+                    div()
+                        .flex()
+                        .gap_3()
+                        .items_center()
+                        .child(Icon::Note.draw(t.muted))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .child(record.id().to_owned()),
+                        )
+                        .child(format!("Draft {} of {}", r.index + 1, record.count)),
+                )
+                .child(
+                    div()
+                        .p_3()
+                        .text_color(if status == ReviewStatus::Ready {
+                            t.accent
+                        } else {
+                            t.warning
+                        })
+                        .bg(if status == ReviewStatus::Ready {
+                            t.selected
+                        } else {
+                            t.rail
+                        })
+                        .child(message),
+                )
                 .child(
                     div()
                         .flex()
@@ -670,7 +735,7 @@ impl Browser {
                         .when(record.count > 1, |d| {
                             d.child(self.button("Next record", MoreRecords, t, cx))
                         })
-                        .when(record.disk().is_some(), |d| {
+                        .when(record.disk().is_some() && (!wide || r.disk), |d| {
                             d.child(self.button(
                                 if r.disk { "Show draft" } else { "Show disk" },
                                 Disk,
@@ -690,50 +755,47 @@ impl Browser {
                         .when(
                             matches!(status, ReviewStatus::Ready | ReviewStatus::Conflict)
                                 && !r.disk,
-                            |d| {
-                                d.child(self.button(
-                                    if r.confirm {
-                                        "Confirm discard"
-                                    } else {
-                                        "Discard"
-                                    },
-                                    Discard,
-                                    t,
-                                    cx,
-                                ))
-                            },
+                            |d| d.child(self.button("Discard…", Discard, t, cx)),
                         )
                         .child(self.button("Cancel", Cancel, t, cx)),
                 )
                 .when_some(record.title(), |d, title| {
                     d.child(format!("Working title: {title}"))
                 });
-            if r.disk {
-                record.disk().unwrap_or("")
-            } else {
-                record.local()
+            if !r.disk {
+                columns = columns.child(source("Recovery draft", record.local()));
+            }
+            if (wide || r.disk)
+                && let Some(disk) = record.disk()
+            {
+                columns = columns.child(source("Saved on disk", disk));
             }
         } else {
             pane = pane.child(
                 div()
                     .flex()
                     .items_center()
-                    .child("Current saved source")
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .truncate()
+                            .child(s.selected.clone().unwrap_or_default()),
+                    )
                     .child(self.button("Return to editor", Cancel, t, cx)),
             );
-            s.disk.as_deref().unwrap_or("")
-        };
-        let limit = text.floor_char_boundary(32768);
-        pane.when(text.len() > limit, |d| {
-            d.child("Showing first 32 KiB. Copy draft includes full text.")
-        })
-        .child(
-            div()
-                .id("comparison")
-                .flex_1()
-                .overflow_y_scroll()
-                .font_family(t.fonts.mono)
-                .child(text[..limit].to_owned()),
-        )
+            if let Some(e) = &s.edit {
+                pane =
+                    pane.child(div().text_color(t.warning).child(
+                        "Review both versions. Returning to the editor keeps your changes.",
+                    ));
+                columns = columns.child(source("Working copy", &e.body.read(cx).buffer.text));
+            }
+            columns = columns.child(source(
+                "Saved on disk",
+                s.disk.as_deref().unwrap_or_default(),
+            ));
+        }
+        pane.child(columns)
     }
 }

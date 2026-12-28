@@ -132,6 +132,8 @@ pub(super) struct Focus {
     pub(super) reader: FocusHandle,
     pub(super) workflow: FocusHandle,
     pub(super) recovery: FocusHandle,
+    cancel_edit: FocusHandle,
+    enable_edit: FocusHandle,
 }
 
 impl Focus {
@@ -144,6 +146,8 @@ impl Focus {
             reader: handle(),
             workflow: handle(),
             recovery: handle(),
+            cancel_edit: handle(),
+            enable_edit: handle(),
         }
     }
 }
@@ -284,10 +288,23 @@ impl Browser {
         cx: &mut Context<Self>,
     ) {
         use Command::*;
-        if self.session.disclosure.is_some()
-            && !matches!(action, Edit | Cancel | Escape | Quit | Enter | Next | Prev)
-        {
-            return;
+        if self.session.disclosure.is_some() {
+            match action {
+                Next | Prev => {
+                    if self.focus.cancel_edit.is_focused(window) {
+                        self.focus.enable_edit.focus(window, cx)
+                    } else {
+                        self.focus.cancel_edit.focus(window, cx)
+                    }
+                    return;
+                }
+                Enter => {
+                    cx.propagate();
+                    return;
+                }
+                Edit | Cancel | Escape | Quit => {}
+                _ => return,
+            }
         }
         if self.session.panels {
             self.session.panels = false;
@@ -340,6 +357,10 @@ impl Browser {
                 }
             }
             Filter if s.vault.is_some() => {
+                if s.search.is_some() {
+                    s.cancel_jump();
+                    s.search = None;
+                }
                 s.folders = false;
                 s.reading = false;
                 s.menu = None;
@@ -974,6 +995,43 @@ impl Browser {
             .into_any_element()
     }
 
+    fn consent_view(&self, t: Theme, cx: &Context<Self>) -> Div {
+        let dialog = div()
+            .id("first-edit")
+            .role(Role::Dialog)
+            .aria_label("Enable editing")
+            .w_full()
+            .max_w(px(555.))
+            .rounded_lg()
+            .bg(t.panel)
+            .border_1()
+            .border_color(t.rule)
+            .shadow_lg()
+            .child(
+                div()
+                    .p_5()
+                    .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).mb_3()
+                        .child("Enable editing in this vault?"))
+                    .child("Edits autosave after 2 seconds. Private plaintext drafts in .clin may be applied by the terminal after you leave.")
+            )
+            .child(
+                div().flex().items_center().p_3().border_t_1().border_color(t.edge)
+                    .child(self.button("Cancel", Command::Cancel, t, cx).track_focus(&self.focus.cancel_edit))
+                    .child(div().flex_1())
+                    .child(self.button("Enable editing (Ctrl+E)", Command::Edit, t, cx).track_focus(&self.focus.enable_edit))
+            );
+        div()
+            .absolute()
+            .inset_0()
+            .occlude()
+            .bg(black().opacity(0.52))
+            .flex()
+            .items_center()
+            .justify_center()
+            .px_3()
+            .child(dialog)
+    }
+
     fn note_actions(&self, t: Theme, w: &Window, cx: &Context<Self>) -> Div {
         let s = &self.session;
         let row = div()
@@ -1257,6 +1315,12 @@ impl Render for Browser {
         self.session.flow.frame = Arc::new(());
         let t = Theme::new(w, self.fonts);
         let active = self.session.vault.is_some();
+        if self.session.disclosure.is_some()
+            && !self.focus.enable_edit.is_focused(w)
+            && !self.focus.cancel_edit.is_focused(w)
+        {
+            self.focus.cancel_edit.focus(w, cx);
+        }
         let s = &mut self.session;
         s.workspace.arrange(
             s.search.is_some(),
@@ -1403,16 +1467,13 @@ impl Render for Browser {
             })
             .when(active, |d| d.child(self.workspace_view(t, w, cx)))
         };
-        root.when(s.panels && !cx.has_active_drag(), |d|d.child(self.panel_menu(t,w,cx)))
-           .when(s.disclosure.is_some(),|d| d.child(
-               div().absolute().inset_0().occlude().bg(black().opacity(0.52)).flex().items_center().justify_center().px_3()
-                .child(div().id("first-edit").role(Role::Dialog).aria_label("Enable editing").w_full().max_w(px(555.)).rounded_lg().bg(t.panel).border_1().border_color(t.rule).shadow_lg()
-                    .child(div().p_5().child(div().text_xl().font_weight(FontWeight::SEMIBOLD).mb_3().child("Enable editing in this vault?"))
-                        .child("Edits autosave after 2 seconds. Private plaintext drafts in .clin may be applied by the terminal after you leave."))
-                    .child(div().flex().items_center().p_3().border_t_1().border_color(t.edge)
-                        .child(self.button("Cancel",Command::Cancel,t,cx)).child(div().flex_1())
-                        .child(self.button("Enable editing (Ctrl+E)",Command::Edit,t,cx))))))
-           .when(s.palette.is_some(), |d| {
+        root.when(s.panels && !cx.has_active_drag(), |d| {
+            d.child(self.panel_menu(t, w, cx))
+        })
+        .when(s.disclosure.is_some(), |d| {
+            d.child(self.consent_view(t, cx))
+        })
+        .when(s.palette.is_some(), |d| {
             d.child(self.palette_view(t, w, cx))
         })
     }

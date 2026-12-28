@@ -391,7 +391,7 @@ fn path(
         w.paint_path(path, color);
     }
 }
-fn label(w: &mut Window, cx: &mut App, at: Point<Pixels>, text: &str, color: Hsla, size: f32) {
+fn shape_label(w: &Window, text: &str, color: Hsla, size: f32) -> ShapedLine {
     let text: SharedString = text
         .lines()
         .next()
@@ -408,7 +408,10 @@ fn label(w: &mut Window, cx: &mut App, at: Point<Pixels>, text: &str, color: Hsl
         underline: None,
         strikethrough: None,
     };
-    let line = w.text_system().shape_line(text, px(size), &[run], None);
+    w.text_system().shape_line(text, px(size), &[run], None)
+}
+fn label(w: &mut Window, cx: &mut App, at: Point<Pixels>, text: &str, color: Hsla, size: f32) {
+    let line = shape_label(w, text, color, size);
     let _ = line.paint(at, px(size + 2.), TextAlign::Left, None, w, cx);
 }
 fn closed(corners: [XY; 4]) -> impl Iterator<Item = XY> {
@@ -432,7 +435,7 @@ fn paint(v: &Visual, p: Projection, t: Theme, w: &mut Window, cx: &mut App) {
                 w,
                 p,
                 [map.points[a], map.points[b]],
-                if highlight { t.accent } else { t.muted },
+                if highlight { t.accent } else { t.rule },
                 if highlight { 2. } else { 1. },
             );
         }
@@ -442,23 +445,39 @@ fn paint(v: &Visual, p: Projection, t: Theme, w: &mut Window, cx: &mut App) {
                 continue;
             }
             let on = selected(&rows[i].id);
-            let r = if on { px(8.) } else { px(5.) };
+            if on {
+                w.paint_quad(
+                    fill(
+                        Bounds::new(pt - point(px(18.), px(18.)), size(px(36.), px(36.))),
+                        t.selected,
+                    )
+                    .corner_radii(px(18.))
+                    .border_widths(px(1.))
+                    .border_color(t.accent),
+                );
+            }
+            let r = if on { px(9.) } else { px(5.) };
             w.paint_quad(
                 fill(
                     Bounds::new(pt - point(r, r), size(r * 2., r * 2.)),
-                    if on { t.warning } else { t.accent },
+                    if on || map.points.len() < 40 {
+                        t.accent
+                    } else {
+                        t.muted
+                    },
                 )
                 .corner_radii(r),
             );
             if on || map.points.len() < 40 || p.camera.zoom > 1.5 {
-                label(
-                    w,
-                    cx,
-                    pt + point(px(10.), px(-7.)),
-                    &rows[i].label,
-                    t.ink,
-                    12.,
-                );
+                let line = shape_label(w, &rows[i].label, if on { t.accent } else { t.ink }, 13.);
+                let gap = if on { px(22.) } else { px(10.) };
+                let x = if pt.x + gap + line.width > p.bounds.right() {
+                    (pt.x - gap - line.width).max(p.bounds.left())
+                } else {
+                    pt.x + gap
+                };
+                let at = point(x, pt.y - px(7.));
+                let _ = line.paint(at, px(15.), TextAlign::Left, None, w, cx);
             }
         }
     }

@@ -24,39 +24,82 @@ fn times(e: &Occurrence) -> String {
 impl Browser {
     fn month_grid(&self, c: &Calendar, t: Theme, cx: &Context<Self>) -> Div {
         let week = self.session.vault.as_ref().unwrap().config.list.week_start;
-        let mut grid = div().flex().flex_col().gap_1();
+        let wide = t.size.width >= px(790.);
+        let row_height = if wide {
+            ((t.size.height - px(195.)) / 6.).max(px(64.))
+        } else {
+            px(33.)
+        };
+        let mut grid = div().flex().flex_col().flex_1().min_w_0();
         let Some((from, _)) = c.location.range(week) else {
             return grid;
         };
         let today = Zoned::now().date();
         let date = c.location.date;
-        grid = grid.child(div().flex().gap_1().children((0..7).map(|i| {
+        grid = grid.child(
             div()
-                .flex_1()
-                .text_center()
-                .text_color(t.muted)
-                .child((from + i.days()).strftime("%a").to_string())
-        })));
+                .flex()
+                .bg(t.cap)
+                .h(px(29.))
+                .items_center()
+                .children((0..7).map(|i| {
+                    t.label(&(from + i.days()).strftime("%a").to_string())
+                        .text_center()
+                        .flex_1()
+                })),
+        );
         for row in 0..6 {
-            grid = grid.child(div().flex().gap_1().children((0..7).map(|col| {
+            grid = grid.child(div().flex().children((0..7).map(|col| {
                 let day = from + (row * 7 + col).days();
                 let count = c.counts[(row * 7 + col) as usize];
                 let selected = day == date;
-                let label = if count == 0 {
-                    day.day().to_string()
-                } else {
-                    format!("{} · {count}", day.day())
-                };
                 div()
                     .id(day.to_string())
                     .role(Role::Button)
                     .cursor_pointer()
-                    .border_1()
+                    .border_b_1()
+                    .border_r_1()
                     .border_color(t.edge)
-                    .rounded_md()
-                    .py_1()
-                    .hover(move |d| d.bg(t.selected))
-                    .child(label)
+                    .h(row_height)
+                    .p_1()
+                    .flex()
+                    .flex_col()
+                    .overflow_hidden()
+                    .when(!wide, |d| d.items_center())
+                    .hover(move |d| d.bg(t.cap))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .size(px(23.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_sm()
+                                    .when(selected, |d| d.bg(t.key).text_color(t.key_ink))
+                                    .child(day.day().to_string()),
+                            )
+                            .when(count > 0 && (!wide || count > 2), |d| {
+                                d.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(t.accent)
+                                        .child(format!("· {count}")),
+                                )
+                            }),
+                    )
+                    .when(wide && count > 0, |d| {
+                        d.children(c.events.iter().filter(|e| e.on_date(day)).take(2).map(|e| {
+                            div()
+                                .truncate()
+                                .text_xs()
+                                .text_color(t.accent)
+                                .child(e.title.clone())
+                        }))
+                    })
                     .on_click(cx.listener(move |b, _, _, cx| {
                         if b.session.palette.is_none()
                             && !b.session.flow.writing
@@ -74,9 +117,7 @@ impl Browser {
                     .aria_label(format!("{day}, {count} events"))
                     .flex_1()
                     .min_w_0()
-                    .px_0()
-                    .text_center()
-                    .truncate()
+                    .when(selected, |d| d.border_1())
                     .text_color(if day.month() == date.month() {
                         t.ink
                     } else {
@@ -152,7 +193,7 @@ impl Browser {
     }
     pub(super) fn calendar_view(&self, t: Theme, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.session.flow.calendar.as_ref().unwrap();
-        let mut d = div().flex().flex_col().gap_3();
+        let mut d = div().flex().flex_col().gap_2();
         if let Some(form) = &c.form {
             let tz = jiff::tz::TimeZone::system();
             let title = if form.edit.is_some() {
@@ -212,9 +253,26 @@ impl Browser {
                     .flex_wrap()
                     .items_center()
                     .gap_1()
+                    .bg(t.rail)
+                    .px_3()
+                    .py_2()
+                    .border_b_1()
+                    .border_color(t.edge)
+                    .child(
+                        div()
+                            .text_size(px(16.))
+                            .font_weight(FontWeight::BOLD)
+                            .mr_2()
+                            .child(if agenda {
+                                format!("30 days from {date}")
+                            } else {
+                                date.strftime("%B %Y").to_string()
+                            }),
+                    )
                     .child(self.flow_button("Previous", Command::PageUp, t, cx))
                     .child(self.flow_button("Today", Command::Today, t, cx))
                     .child(self.flow_button("Next", Command::PageDown, t, cx))
+                    .child(div().flex_1())
                     .child(
                         self.flow_button("Month", Command::Month, t, cx)
                             .when(!agenda, |d| d.bg(t.selected).aria_selected(true)),
@@ -226,16 +284,6 @@ impl Browser {
                     .child(self.flow_button("Reload", Command::Refresh, t, cx))
                     .when(c.loaded(), |d| {
                         d.child(self.flow_button("New event", Command::NewEvent, t, cx))
-                    }),
-            )
-            .child(
-                div()
-                    .font_weight(FontWeight::BOLD)
-                    .text_lg()
-                    .child(if agenda {
-                        format!("30 days from {date}")
-                    } else {
-                        date.strftime("%A, %d %B %Y").to_string()
                     }),
             )
             .when(c.partial, |d| {
@@ -271,7 +319,14 @@ impl Browser {
                     .flex_wrap()
                     .items_center()
                     .gap_2()
-                    .child(div().flex_1().truncate().child(n.id.clone()))
+                    .px_3()
+                    .child(
+                        div()
+                            .flex_1()
+                            .truncate()
+                            .text_color(t.muted)
+                            .child(n.id.clone()),
+                    )
                     .child(self.flow_button("Schedule note", Command::Schedule, t, cx))
                     .child(self.flow_button(
                         if c.manage {
@@ -318,89 +373,145 @@ impl Browser {
                     }))
             }
         }
+        let wide = t.size.width >= px(790.);
+        let details = div()
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .bg(t.rail)
+            .p_3()
+            .gap_3()
+            .when(wide, |d| {
+                d.w(px(265.)).flex_none().border_l_1().border_color(t.edge)
+            })
+            .child(
+                div()
+                    .font_weight(FontWeight::BOLD)
+                    .text_size(px(16.))
+                    .child(date.strftime("%A, %B %e").to_string()),
+            );
         if let Some(e) = c.detail() {
-            return d.child(self.detail(c, e, t, cx));
+            let detail = details.child(self.detail(c, e, t, cx));
+            return d.child(if wide && !agenda {
+                div().flex().child(self.month_grid(c, t, cx)).child(detail)
+            } else {
+                detail.w_full()
+            });
         }
-        if !agenda {
-            d = d.child(self.month_grid(c, t, cx))
-        }
+        let wrap = |events: Div| {
+            if agenda {
+                events
+            } else {
+                div()
+                    .flex()
+                    .when(!wide, |d| d.flex_col())
+                    .child(self.month_grid(c, t, cx))
+                    .child(details.child(events))
+            }
+        };
         let count = if agenda {
             c.events.len()
         } else {
             c.events.iter().filter(|e| e.on_date(date)).count()
         };
         if count == 0 {
-            return d.child(if agenda {
+            return d.child(wrap(div().p_3().text_color(t.muted).child(if agenda {
                 "No events in these 30 days."
             } else {
                 "No events on this date."
-            });
+            })));
         }
         let view = cx.entity();
         let height = (w.viewport_size().height - px(280.))
             .max(px(150.))
             .min(px(54. * count as f32));
-        d.child(
-            uniform_list("events", count, move |range, _, cx| {
-                let b = view.read(cx);
-                let Some(c) = b.session.flow.calendar.as_ref() else {
-                    return vec![];
-                };
-                c.events
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, e)| agenda || e.on_date(date))
-                    .skip(range.start)
-                    .take(range.len())
-                    .map(|(i, e)| {
-                        let local = c
-                            .store
-                            .as_ref()
-                            .and_then(|s| s.data.resource(&e.resource).ok())
-                            .is_some_and(super::super::calendar::local);
-                        let title =
-                            format!("{}{}", e.title, if local { "" } else { " · Read-only" });
-                        let frame = Arc::downgrade(&b.session.flow.frame);
-                        let v = view.clone();
-                        div()
-                            .id(("event", i))
-                            .w_full()
-                            .role(Role::Button)
-                            .aria_label(format!("{title}, {}", times(e)))
-                            .aria_selected(i == c.cursor)
-                            .focusable()
-                            .tab_stop(true)
-                            .h(px(54.))
-                            .flex()
-                            .flex_col()
-                            .px_2()
-                            .cursor_pointer()
-                            .border_1()
-                            .border_color(t.edge)
-                            .focus(move |d| d.border_color(t.accent))
-                            .hover(move |d| d.bg(t.rail))
-                            .when(i == c.cursor, |d| {
-                                d.bg(t.selected).font_weight(FontWeight::BOLD)
-                            })
-                            .child(div().truncate().child(title))
-                            .child(div().truncate().text_color(t.muted).child(times(e)))
-                            .on_click(move |_, _, cx| {
-                                v.update(cx, |b, cx| {
-                                    if frame.upgrade().is_some()
-                                        && b.session.palette.is_none()
-                                        && let Some(c) = &mut b.session.flow.calendar
-                                    {
-                                        c.select(i);
-                                        b.session.focus = Some(b.focus.workflow.clone());
-                                        cx.notify()
-                                    }
+        let rows = div().min_w_0().when(agenda && wide, |d| {
+            d.child(
+                div()
+                    .flex()
+                    .bg(t.cap)
+                    .px_3()
+                    .py_1()
+                    .child(t.label("Event").flex_1())
+                    .child(t.label("Start and end").w(px(380.))),
+            )
+        });
+        d.child(wrap(
+            rows.child(
+                uniform_list("events", count, move |range, _, cx| {
+                    let b = view.read(cx);
+                    let Some(c) = b.session.flow.calendar.as_ref() else {
+                        return vec![];
+                    };
+                    c.events
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, e)| agenda || e.on_date(date))
+                        .skip(range.start)
+                        .take(range.len())
+                        .map(|(i, e)| {
+                            let local = c
+                                .store
+                                .as_ref()
+                                .and_then(|s| s.data.resource(&e.resource).ok())
+                                .is_some_and(super::super::calendar::local);
+                            let title =
+                                format!("{}{}", e.title, if local { "" } else { " · Read-only" });
+                            let frame = Arc::downgrade(&b.session.flow.frame);
+                            let v = view.clone();
+                            div()
+                                .id(("event", i))
+                                .w_full()
+                                .role(Role::Button)
+                                .aria_label(format!("{title}, {}", times(e)))
+                                .aria_selected(i == c.cursor)
+                                .focusable()
+                                .tab_stop(true)
+                                .h(px(54.))
+                                .flex()
+                                .when(agenda && wide, |d| d.items_center())
+                                .when(!agenda || !wide, |d| d.flex_col().justify_center())
+                                .px_2()
+                                .cursor_pointer()
+                                .border_1()
+                                .border_color(t.edge)
+                                .focus(move |d| d.border_color(t.accent))
+                                .hover(move |d| d.bg(t.cap))
+                                .when(i == c.cursor, |d| {
+                                    d.bg(t.selected).font_weight(FontWeight::BOLD)
                                 })
-                            })
-                    })
-                    .collect()
-            })
-            .track_scroll(&c.scroll)
-            .h(height),
-        )
+                                .child(
+                                    div()
+                                        .when(agenda && wide, |d| d.flex_1())
+                                        .truncate()
+                                        .child(title),
+                                )
+                                .child(
+                                    div()
+                                        .when(agenda && wide, |d| d.w(px(380.)))
+                                        .truncate()
+                                        .text_xs()
+                                        .text_color(t.muted)
+                                        .child(times(e)),
+                                )
+                                .on_click(move |_, _, cx| {
+                                    v.update(cx, |b, cx| {
+                                        if frame.upgrade().is_some()
+                                            && b.session.palette.is_none()
+                                            && let Some(c) = &mut b.session.flow.calendar
+                                        {
+                                            c.select(i);
+                                            b.session.focus = Some(b.focus.workflow.clone());
+                                            cx.notify()
+                                        }
+                                    })
+                                })
+                        })
+                        .collect()
+                })
+                .track_scroll(&c.scroll)
+                .h(height),
+            ),
+        ))
     }
 }
