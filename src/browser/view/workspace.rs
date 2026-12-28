@@ -72,77 +72,24 @@ fn grip_dots(color: Hsla) -> Div {
         .child(col())
 }
 
-fn float_glyph(floating: bool, color: Hsla, accent: Hsla) -> Div {
-    if floating {
-        // Dock-in glyph: split window grid.
-        div()
-            .size(px(10.))
-            .border_1()
-            .border_color(accent)
-            .rounded(px(1.5))
-            .flex()
-            .child(div().w(px(4.)).h_full().border_r_1().border_color(accent))
-    } else {
-        // Pop-out glyph: detached elevated popup over frame.
-        div()
-            .relative()
-            .size(px(10.))
-            .child(
-                div()
-                    .absolute()
-                    .bottom_0()
-                    .left_0()
-                    .size(px(7.))
-                    .border_1()
-                    .border_color(color.opacity(0.65))
-                    .rounded(px(1.)),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .right_0()
-                    .size(px(7.))
-                    .border_1()
-                    .border_t_2()
-                    .border_color(color)
-                    .rounded(px(1.)),
-            )
-    }
-}
-
-fn maximize_glyph(maximized: bool, color: Hsla, accent: Hsla) -> Div {
-    if maximized {
-        div()
-            .relative()
-            .size(px(10.))
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .right_0()
-                    .size(px(7.))
-                    .border_1()
-                    .border_color(accent)
-                    .rounded(px(1.)),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .bottom_0()
-                    .left_0()
-                    .size(px(7.))
-                    .border_1()
-                    .border_color(accent)
-                    .rounded(px(1.)),
-            )
-    } else {
-        div()
-            .size(px(10.))
-            .border_1()
-            .border_t_2()
-            .border_color(color)
-            .rounded(px(1.5))
+impl Widget {
+    fn icon(self) -> Icon {
+        use super::super::visual::Kind;
+        match self {
+            Self::Folders => Icon::Folders,
+            Self::Notes => Icon::List,
+            Self::Note => Icon::Note,
+            Self::Calendar => Icon::Calendar,
+            Self::Templates => Icon::Template,
+            Self::Settings => Icon::Settings,
+            Self::Recovery => Icon::Recovery,
+            Self::Visual(k) => match k {
+                Kind::Bases => Icon::Bases,
+                Kind::Graph => Icon::Graph,
+                Kind::Canvas => Icon::Canvas,
+                Kind::Draw => Icon::Draw,
+            },
+        }
     }
 }
 
@@ -234,6 +181,9 @@ impl Browser {
                 max == Widget::Notes,
                 max == Widget::Note,
             );
+        }
+        if !s.workspace.customized && (s.flow.active() || s.review.is_some() || s.disk.is_some()) {
+            return (wide(w) || s.folders, false, false);
         }
         if !s.workspace.customized && compact(w) {
             if s.review.is_some() || s.disk.is_some() {
@@ -336,7 +286,14 @@ impl Browser {
         }
         match widget {
             Widget::Folders | Widget::Notes | Widget::Note => {
-                self.session.workspace.open(widget, true);
+                let s = &mut self.session;
+                if !s.workspace.customized && !wide(w) && !s.flow.active() {
+                    s.workspace.open(widget, false);
+                    s.folders = widget == Widget::Folders;
+                    s.reading = widget == Widget::Note;
+                } else {
+                    s.workspace.open(widget, true);
+                }
                 if widget == Widget::Folders {
                     self.session.folders = true;
                 } else if widget == Widget::Note {
@@ -410,9 +367,12 @@ impl Browser {
             _ => return None,
         })
     }
-    fn workspace_viewport(w: &Window) -> Size<Pixels> {
+    pub(super) fn workspace_viewport(w: &Window) -> Size<Pixels> {
         let vp = w.viewport_size();
-        size(vp.width, (vp.height - px(44.)).max(px(240.)))
+        size(
+            vp.width,
+            (vp.height - px(if compact(w) { 40. } else { 48. })).max(px(240.)),
+        )
     }
 
     pub(super) fn toggle_float(&mut self, widget: Widget, w: &mut Window, cx: &mut Context<Self>) {
@@ -420,7 +380,20 @@ impl Browser {
             return;
         }
         if self.session.workspace.is_floating(widget) {
-            self.session.workspace.unfloat(widget);
+            if widget == Widget::Notes
+                && self.session.search.is_some()
+                && self.session.workspace.is_tiled(Widget::Note)
+            {
+                self.session
+                    .workspace
+                    .dock(widget, Some(Widget::Note), Zone::Bottom);
+            } else {
+                self.session.workspace.unfloat(widget);
+            }
+        } else if widget == Widget::Notes && self.session.search.is_some() {
+            self.session
+                .workspace
+                .float_search(Self::workspace_viewport(w));
         } else {
             self.session
                 .workspace
@@ -491,6 +464,7 @@ impl Browser {
         {
             return;
         }
+        self.session.panels = false;
         if self.session.workspace.contains(widget) {
             if self.session.workspace.dock(widget, drop.target, drop.zone) {
                 self.focus_widget(widget, w, cx);
@@ -553,54 +527,44 @@ impl Browser {
         cx: &Context<Self>,
     ) -> Div {
         let open = self.widget_open(widget, w);
-        let active = open && self.widget_focused(widget, w, cx);
         let label = match widget {
             Widget::Calendar if self.session.calendar_return.is_some() && !open => {
                 "Back to Calendar"
             }
-            _ => widget.title(),
+            _ => self.widget_title(widget),
         };
-        let drag = WidgetDrag {
-            widget,
-            label: widget.title(),
-        };
+        let drag = WidgetDrag { widget, label };
         div().child(
             div()
                 .id(SharedString::from(format!("dock-{}", widget.id())))
                 .debug_selector(move || format!("dock-{}", widget.id()))
                 .role(Role::Button)
-                .aria_label(format!("{} section", label))
+                .aria_label(format!("{label} section"))
                 .aria_selected(open)
+                .focusable()
+                .tab_stop(self.session.panels)
                 .cursor_pointer()
                 .flex()
                 .items_center()
-                .gap_1p5()
-                .px_2()
-                .py_1()
-                .rounded_md()
+                .h(px(33.))
+                .px_3()
+                .gap_3()
+                .rounded(px(4.))
+                .text_size(px(13.))
                 .border_1()
-                .border_color(if active {
-                    t.accent
-                } else if open {
-                    t.edge
-                } else {
-                    transparent_black()
+                .border_color(transparent_black())
+                .focus(move |d| d.border_color(t.accent))
+                .when(open, |d| {
+                    d.bg(t.selected)
+                        .text_color(t.accent)
+                        .font_weight(FontWeight::SEMIBOLD)
                 })
-                .bg(if active {
-                    t.selected
-                } else if open {
-                    t.paper
-                } else {
-                    transparent_black()
-                })
-                .text_color(if open { t.ink } else { t.muted })
-                .font_weight(if open {
-                    FontWeight::SEMIBOLD
-                } else {
-                    FontWeight::NORMAL
-                })
-                .hover(move |d| d.bg(t.selected).text_color(t.ink))
-                .on_click(cx.listener(move |b, _, w, cx| b.open_widget(widget, w, cx)))
+                .hover(move |d| d.bg(t.cap).text_color(t.accent))
+                .on_click(cx.listener(move |b, _, w, cx| {
+                    b.session.panels = false;
+                    b.open_widget(widget, w, cx);
+                    cx.notify();
+                }))
                 .on_drag(drag, move |drag, _, _, cx| {
                     cx.new(|_| DragGhost {
                         label: drag.label,
@@ -611,109 +575,198 @@ impl Browser {
                         font: t.fonts.ui,
                     })
                 })
-                .child(
-                    div()
-                        .size(px(6.))
-                        .rounded_full()
-                        .border_1()
-                        .border_color(if open { t.accent } else { t.muted.opacity(0.6) })
-                        .when(open, |d| d.bg(t.accent)),
-                )
-                .child(label),
+                .child(widget.icon().draw(if open { t.accent } else { t.muted }))
+                .child(div().truncate().child(label)),
         )
     }
 
-    fn widget_meta(&self, widget: Widget) -> (&'static str, String, bool) {
-        let s = &self.session;
-        match widget {
-            Widget::Folders => {
-                let sub = if s.tree.scope.is_empty() {
-                    format!("{} folders", s.catalog.folders.len())
-                } else {
-                    s.tree.scope.clone()
-                };
-                ("Folders", sub, false)
-            }
-            Widget::Notes => {
-                if let Some(search) = &s.search {
-                    ("Search", format!("{} hits", search.hits.len()), false)
-                } else {
-                    (
-                        "Notes",
-                        format!("{} / {}", s.visible.len(), s.catalog.notes.len()),
-                        false,
+    pub(super) fn panel_menu(&self, t: Theme, w: &Window, cx: &Context<Self>) -> impl IntoElement {
+        let widgets = Widget::BROWSE
+            .into_iter()
+            .chain(Widget::WORKFLOWS)
+            .chain([Widget::Recovery]);
+        div()
+            .absolute()
+            .top(px(if compact(w) { 40. } else { 48. }))
+            .bottom_1()
+            .right(px(if compact(w) { 8. } else { 100. }))
+            .w(px(265.))
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .id("panel-menu")
+                    .occlude()
+                    .overflow_y_scroll()
+                    .bg(t.panel)
+                    .rounded_lg()
+                    .shadow_lg()
+                    .border_1()
+                    .border_color(t.rule)
+                    .p_2()
+                    .on_mouse_down_out(cx.listener(|b, _, _, cx| {
+                        b.session.panels = false;
+                        cx.notify()
+                    }))
+                    .child(t.label("Panels").px_3().py_2())
+                    .children(
+                        widgets
+                            .filter(|&widget| self.widget_available(widget))
+                            .map(|widget| self.dock_chip(widget, t, w, cx)),
                     )
-                }
-            }
-            Widget::Note => {
-                if let Some(e) = &s.edit {
-                    let warn = e.problem.is_some() || e.dirty;
-                    ("Editor", e.status().to_owned(), warn)
-                } else {
-                    let sub = s
-                        .selected
-                        .as_deref()
-                        .and_then(|id| id.rsplit('/').next())
-                        .unwrap_or("Read-only")
-                        .to_owned();
-                    ("Note", sub, false)
-                }
-            }
-            Widget::Visual(k) => {
-                let v = self.visual();
-                (
-                    k.title(),
-                    format!(
-                        "{}  {}",
-                        v.loc.path,
-                        if s.flow.writing {
-                            "Saving…"
-                        } else {
-                            v.status()
-                        }
+                    .child(
+                        div()
+                            .border_t_1()
+                            .border_color(t.edge)
+                            .pt_2()
+                            .mt_2()
+                            .flex()
+                            .flex_col()
+                            .child(self.button("Reset layout", Command::ResetLayout, t, cx))
+                            .child(self.button("Refresh", Command::Refresh, t, cx)),
                     ),
-                    v.dirty() || v.conflict,
+            )
+    }
+
+    pub(super) fn command_bar(
+        &self,
+        name: String,
+        t: Theme,
+        w: &Window,
+        cx: &Context<Self>,
+    ) -> Div {
+        let s = &self.session;
+        let small = compact(w);
+        let active = s.vault.is_some();
+        let search = s.search.is_some()
+            && (self.widget_focused(Widget::Notes, w, cx)
+                || s.workspace.maximized == Some(Widget::Notes)
+                || (small && !s.reading));
+        let current = Widget::WORKFLOWS
+            .into_iter()
+            .chain([Widget::Recovery])
+            .find(|&widget| self.widget_open(widget, w));
+        let (label, icon) = if let Some(current) = current {
+            (current.title(), current.icon())
+        } else if s.edit.is_some() {
+            ("Editor", Icon::Edit)
+        } else {
+            ("Notes", Icon::Note)
+        };
+        div()
+            .flex()
+            .items_center()
+            .h(px(if small { 40. } else { 48. }))
+            .flex_none()
+            .px(px(if small { 8. } else { 16. }))
+            .gap_1()
+            .bg(t.canvas)
+            .border_b_1()
+            .border_color(t.edge)
+            .child(
+                div()
+                    .id("vault-name")
+                    .role(Role::Button)
+                    .aria_label("Open folder…")
+                    .when(active, |d| d.track_focus(&self.focus.open))
+                    .cursor_pointer()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .min_w_0()
+                    .w(px(if wide(w) { 188. } else { 142. }))
+                    .text_size(px(15.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .hover(move |d| d.text_color(t.accent))
+                    .focus(move |d| d.text_color(t.accent))
+                    .on_click(cx.listener(|b, _, w, cx| b.command(&Command::Open, w, cx)))
+                    .child(
+                        Icon::Logo
+                            .draw(t.muted)
+                            .size(px(if small { 21. } else { 25. }))
+                            .text_color(t.accent),
+                    )
+                    .child(div().truncate().child(name))
+                    .when(!small, |d| {
+                        d.child(Icon::Down.draw(t.muted).size(px(13.)).text_color(t.muted))
+                    }),
+            )
+            .when(active, |d| {
+                d.when(!small, |d| {
+                    d.child(div().h(px(18.)).w_px().bg(t.edge).mr_3())
+                })
+                .child(
+                    div()
+                        .id("home-tab")
+                        .role(Role::Button)
+                        .aria_label(label)
+                        .aria_selected(!search)
+                        .focusable()
+                        .tab_stop(true)
+                        .cursor_pointer()
+                        .flex()
+                        .items_center()
+                        .h_full()
+                        .gap_1p5()
+                        .px_2()
+                        .border_b_2()
+                        .border_color(transparent_black())
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .when(!search, |d| d.border_color(t.accent).text_color(t.accent))
+                        .hover(move |d| d.bg(t.rail))
+                        .focus(move |d| d.bg(t.selected))
+                        .on_click(cx.listener(move |b, _, w, cx| {
+                            if let Some(active) = current {
+                                b.open_widget(active, w, cx);
+                            } else {
+                                let s = &mut b.session;
+                                let target =
+                                    if s.edit.is_some() || !s.workspace.contains(Widget::Note) {
+                                        Widget::Note
+                                    } else {
+                                        Widget::Notes
+                                    };
+                                if target == Widget::Notes && s.search.is_some() {
+                                    b.command(&Command::CloseSearch, w, cx);
+                                } else {
+                                    s.workspace.open(target, false);
+                                    s.reading = target == Widget::Note;
+                                    s.folders = false;
+                                    b.focus_widget(target, w, cx);
+                                    cx.notify();
+                                }
+                            }
+                        }))
+                        .child(icon.draw(if search { t.muted } else { t.accent }))
+                        .child(label),
                 )
-            }
-            Widget::Calendar => {
-                let sub = s
-                    .flow
-                    .calendar
-                    .as_ref()
-                    .map(|c| {
-                        if c.location.agenda {
-                            "Agenda".to_owned()
-                        } else {
-                            c.location.date.strftime("%b %Y").to_string()
-                        }
-                    })
-                    .unwrap_or_default();
-                ("Calendar", sub, false)
-            }
-            Widget::Templates => {
-                let sub = s
-                    .flow
-                    .templates
-                    .as_ref()
-                    .map(|t| {
-                        if t.folder.is_empty() {
-                            "Vault root".to_owned()
-                        } else {
-                            t.folder.clone()
-                        }
-                    })
-                    .unwrap_or_default();
-                ("Templates", sub, false)
-            }
-            Widget::Settings => ("Settings", "Shared profile".into(), s.settings_changed()),
-            Widget::Recovery => {
-                let title = if s.review.is_some() {
-                    "Recovery"
-                } else {
-                    "Disk Source"
-                };
-                (title, "Guarded review".into(), true)
-            }
+                .when(current.is_none(), |d| {
+                    d.child(
+                        self.button("Search", Command::Search, t, cx)
+                            .when(search, |d| d.text_color(t.accent).bg(t.selected)),
+                    )
+                })
+            })
+            .child(div().flex_1())
+            .when(active, |d| {
+                d.child(
+                    self.button("Panels", Command::Panels, t, cx)
+                        .debug_selector(|| "panels".into())
+                        .when(s.panels, |d| d.bg(t.selected).text_color(t.accent)),
+                )
+            })
+            .when(!small, |d| {
+                d.child(div().h(px(18.)).w_px().bg(t.edge).mx_1())
+            })
+            .child(self.button("Commands", Command::Commands, t, cx))
+    }
+
+    fn widget_title(&self, widget: Widget) -> &'static str {
+        match widget {
+            Widget::Notes if self.session.search.is_some() => "Search",
+            Widget::Note if self.session.edit.is_some() => "Editor",
+            Widget::Recovery if self.session.disk.is_some() => "Review disk",
+            _ => widget.title(),
         }
     }
 
@@ -725,7 +778,7 @@ impl Browser {
         cx: &Context<Self>,
     ) -> AnyElement {
         match widget {
-            Widget::Folders => self.folders(t, cx).into_any_element(),
+            Widget::Folders => self.folders(t, w, cx).into_any_element(),
             Widget::Notes => self.notes(t, w, cx).into_any_element(),
             Widget::Note => {
                 if self.session.edit.is_some() {
@@ -749,10 +802,13 @@ impl Browser {
         w: &Window,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let (title, subtitle, warn) = self.widget_meta(widget);
+        let title = self.widget_title(widget);
         let focused = self.widget_focused(widget, w, cx);
         let maximized = self.session.workspace.maximized == Some(widget);
-        let show_max = !floating && (self.session.workspace.count() > 1 || maximized);
+        let show_max = self.session.workspace.count() > 1 || maximized;
+        let searching = widget == Widget::Notes && self.session.search.is_some();
+        let narrow = t.size.width < px(400.);
+        let inline_search = searching && t.size.width >= px(560.);
         let drag = WidgetDrag {
             widget,
             label: title,
@@ -761,13 +817,6 @@ impl Browser {
             .then_some(self.session.workspace.drop)
             .flatten()
             .filter(|d| d.target == Some(widget));
-        let dot_color = if warn {
-            t.warning
-        } else if focused {
-            t.accent
-        } else {
-            t.muted.opacity(0.45)
-        };
         let view = cx.entity();
         let titlebar = div()
             .id(SharedString::from(format!("titlebar-{}", widget.id())))
@@ -793,26 +842,49 @@ impl Browser {
                 b.focus_widget(widget, w, cx);
                 cx.notify();
             }))
-            .child(grip_dots(t.muted.opacity(0.65)))
-            .child(div().size(px(6.)).flex_none().rounded_full().bg(dot_color))
-            .child(
-                div()
-                    .flex_none()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(t.ink)
-                    .child(title),
-            )
-            .when(!subtitle.is_empty(), |d| {
+            .child(grip_dots(if focused { t.accent } else { t.muted }))
+            .when(widget == Widget::Note, |d| {
+                d.child(Icon::Note.draw(t.muted)).child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_ellipsis_middle()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(
+                            self.session
+                                .selected
+                                .clone()
+                                .unwrap_or_else(|| "Note".into()),
+                        ),
+                )
+            })
+            .when(widget != Widget::Note, |d| d.child(t.label(title)))
+            .when(matches!(widget, Widget::Visual(_)), |d| {
+                let v = self.visual();
                 d.child(
                     div()
                         .min_w_0()
                         .truncate()
                         .text_xs()
-                        .text_color(if warn { t.warning } else { t.muted })
-                        .child(subtitle),
+                        .text_color(if v.conflict {
+                            t.warning
+                        } else if v.dirty() {
+                            t.accent
+                        } else {
+                            t.muted
+                        })
+                        .child(format!(
+                            "{}  {}",
+                            v.loc.path,
+                            if self.session.flow.writing {
+                                "Saving…"
+                            } else {
+                                v.status()
+                            }
+                        )),
                 )
-            });
+            })
+            .when(inline_search, |d| d.flex_none().w(px(100.)));
         let titlebar = if floating {
             titlebar.on_drag(FloatMove(widget), move |_, _, window, cx| {
                 let pos = window.mouse_position();
@@ -846,6 +918,9 @@ impl Browser {
         div()
             .id(widget.id())
             .debug_selector(move || widget.id().to_owned())
+            .when(widget == Widget::Note && self.session.edit.is_none(), |d| {
+                d.track_focus(&self.focus.reader).key_context("Pane")
+            })
             .relative()
             .flex_1()
             .size_full()
@@ -853,14 +928,44 @@ impl Browser {
             .min_h_0()
             .flex()
             .flex_col()
-            .rounded_md()
-            .bg(t.paper)
-            .border_1()
-            .border_color(if focused { t.accent } else { t.edge })
-            .when(floating, |d| d.shadow_xl())
+            .bg(if searching {
+                t.canvas
+            } else if matches!(widget, Widget::Folders | Widget::Notes) {
+                t.rail
+            } else {
+                t.paper
+            })
+            .when(floating, |d| {
+                d.rounded_lg()
+                    .border_1()
+                    .border_color(if focused { t.accent } else { t.rule })
+                    .shadow_xl()
+            })
             .overflow_hidden()
             .when(!floating, |d| {
-                d.on_drag_move::<WidgetDrag>(cx.listener(
+                d.on_drag_move::<FloatMove>(cx.listener(
+                    move |b, event: &DragMoveEvent<FloatMove>, _, cx| {
+                        let ws = &mut b.session.workspace;
+                        if event.bounds.contains(&event.event.position) {
+                            let next =
+                                Zone::edge_strip(event.bounds, event.event.position, px(36.)).map(
+                                    |zone| DropTarget {
+                                        target: Some(widget),
+                                        zone,
+                                        swap: false,
+                                    },
+                                );
+                            if ws.drop != next {
+                                ws.drop = next;
+                                cx.notify();
+                            }
+                        } else if ws.drop.is_some_and(|d| d.target == Some(widget)) {
+                            ws.drop = None;
+                            cx.notify();
+                        }
+                    },
+                ))
+                .on_drag_move::<WidgetDrag>(cx.listener(
                     move |b, event: &DragMoveEvent<WidgetDrag>, _, cx| {
                         if b.session.workspace.drop.is_some_and(|d| d.target.is_none())
                             && b.session.workspace.root.is_some()
@@ -891,16 +996,39 @@ impl Browser {
             })
             .child(
                 div()
-                    .h(px(30.))
+                    .h(px(if inline_search {
+                        48.
+                    } else if narrow {
+                        39.
+                    } else {
+                        43.
+                    }))
                     .flex_none()
                     .flex()
                     .items_center()
                     .gap_1()
                     .px_2()
-                    .bg(if focused { t.selected } else { t.titlebar })
+                    .bg(if searching && !floating {
+                        t.canvas
+                    } else {
+                        t.rail
+                    })
                     .border_b_1()
                     .border_color(t.edge)
                     .child(titlebar)
+                    .when(widget == Widget::Note && !narrow, |d| {
+                        d.child(self.note_actions(t, w, cx))
+                    })
+                    .when(inline_search, |d| d.child(self.search_bar(t, cx)))
+                    .when(
+                        widget == Widget::Notes && !searching && t.size.width >= px(228.),
+                        |d| {
+                            d.child(
+                                self.button("Search", Command::Search, t, cx)
+                                    .tab_stop(false),
+                            )
+                        },
+                    )
                     .child(
                         div()
                             .id(SharedString::from(format!("float-{}", widget.id())))
@@ -913,7 +1041,9 @@ impl Browser {
                             })
                             .cursor_pointer()
                             .flex_none()
-                            .size(px(22.))
+                            .h(px(26.))
+                            .w(px(if inline_search { 66. } else { 23. }))
+                            .gap_1()
                             .rounded_sm()
                             .flex()
                             .items_center()
@@ -923,12 +1053,20 @@ impl Browser {
                             .on_click(cx.listener(move |b, _, w, cx| {
                                 b.toggle_float(widget, w, cx);
                             }))
-                            .child(float_glyph(floating, t.muted, t.accent)),
+                            .child(
+                                if floating { Icon::Dock } else { Icon::Float }
+                                    .draw(t.muted)
+                                    .text_color(t.muted),
+                            )
+                            .when(inline_search, |d| {
+                                d.child(if floating { "Dock" } else { "Float" })
+                            }),
                     )
                     .when(show_max, |d| {
                         d.child(
                             div()
                                 .id(SharedString::from(format!("maximize-{}", widget.id())))
+                                .debug_selector(move || format!("maximize-{}", widget.id()))
                                 .role(Role::Button)
                                 .aria_label(if maximized {
                                     format!("Restore {title}")
@@ -949,7 +1087,11 @@ impl Browser {
                                     b.focus_widget(widget, w, cx);
                                     cx.notify();
                                 }))
-                                .child(maximize_glyph(maximized, t.muted, t.accent)),
+                                .child(
+                                    if maximized { Icon::Restore } else { Icon::Max }
+                                        .draw(t.muted)
+                                        .text_color(t.muted),
+                                ),
                         )
                     })
                     .child(
@@ -971,9 +1113,13 @@ impl Browser {
                             .hover(move |d| d.bg(t.warning.opacity(0.16)).text_color(t.warning))
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_click(cx.listener(move |b, _, w, cx| {
-                                b.close_widget(widget, w, cx);
+                                if searching {
+                                    b.command(&Command::CloseSearch, w, cx)
+                                } else {
+                                    b.close_widget(widget, w, cx)
+                                }
                             }))
-                            .child("×"),
+                            .child(Icon::Close.draw(t.muted)),
                     ),
             )
             .child(
@@ -984,6 +1130,9 @@ impl Browser {
                     .flex()
                     .flex_col()
                     .overflow_hidden()
+                    .when(widget == Widget::Note && narrow, |d| {
+                        d.child(self.note_actions(t, w, cx))
+                    })
                     .child(self.widget_content(widget, t, w, cx)),
             )
             .when_some(drop, |d, target| {
@@ -1043,7 +1192,16 @@ impl Browser {
                     }
                 }),
             )
-            .child(self.widget_window(widget, true, t, w, cx))
+            .child(self.widget_window(
+                widget,
+                true,
+                Theme {
+                    size: size(px(rect.w), px(rect.h)),
+                    ..t
+                },
+                w,
+                cx,
+            ))
             .child(
                 resize_handle(ResizeEdge::Left, "resize-l")
                     .left_0()
@@ -1120,8 +1278,23 @@ impl Browser {
                 first,
                 second,
             } => {
-                let first_el = self.render_node(first, hide_folders, t, w, cx);
-                let second_el = self.render_node(second, hide_folders, t, w, cx);
+                if hide_folders && matches!(first.as_ref(), Node::Leaf(Widget::Folders)) {
+                    return self.render_node(second, hide_folders, t, w, cx);
+                }
+                let child = |ratio: f32| {
+                    let mut child = t;
+                    match axis {
+                        Axis::Horizontal => {
+                            child.size.width = (t.size.width - px(4.)).max(px(0.)) * ratio
+                        }
+                        Axis::Vertical => {
+                            child.size.height = (t.size.height - px(4.)).max(px(0.)) * ratio
+                        }
+                    }
+                    child
+                };
+                let first_el = self.render_node(first, hide_folders, child(*ratio), w, cx);
+                let second_el = self.render_node(second, hide_folders, child(1. - ratio), w, cx);
                 match (first_el, second_el) {
                     (Some(a), Some(b)) => {
                         let id = *id;
@@ -1135,8 +1308,21 @@ impl Browser {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .when(horizontal, |d| d.w(px(6.)).h_full().cursor_col_resize())
-                            .when(!horizontal, |d| d.h(px(6.)).w_full().cursor_row_resize())
+                            .bg(t.rail)
+                            .when(horizontal, |d| {
+                                d.w(px(4.))
+                                    .h_full()
+                                    .border_r_1()
+                                    .border_color(t.edge)
+                                    .cursor_col_resize()
+                            })
+                            .when(!horizontal, |d| {
+                                d.h(px(4.))
+                                    .w_full()
+                                    .border_t_1()
+                                    .border_color(t.rule)
+                                    .cursor_row_resize()
+                            })
                             .hover(move |d| d.bg(t.accent.opacity(0.14)))
                             .on_drag(SplitResize(id), |_, _, _, cx| cx.new(|_| EmptyView))
                             .on_click(cx.listener(move |b, event: &ClickEvent, _, cx| {
@@ -1147,7 +1333,7 @@ impl Browser {
                             .child(
                                 div()
                                     .rounded_full()
-                                    .bg(t.edge)
+                                    .bg(t.rule)
                                     .when(horizontal, |d| d.w(px(2.)).h(px(28.)))
                                     .when(!horizontal, |d| d.h(px(2.)).w(px(28.))),
                             );
@@ -1305,6 +1491,10 @@ impl Browser {
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let s = &self.session;
+        let t = Theme {
+            size: Self::workspace_viewport(w),
+            ..t
+        };
         let root_drop = cx
             .has_active_drag()
             .then_some(s.workspace.drop)
@@ -1326,17 +1516,34 @@ impl Browser {
             self.widget_window(solo, false, t, w, cx)
         } else {
             let hide_folders = !s.workspace.customized && !wide(w) && !s.folders;
-            s.workspace
-                .root
-                .as_ref()
-                .and_then(|node| self.render_node(node, hide_folders, t, w, cx))
-                .unwrap_or_else(|| {
-                    if s.workspace.floating.is_empty() {
-                        self.empty_workspace(t, cx).into_any_element()
-                    } else {
-                        div().flex_1().size_full().into_any_element()
-                    }
-                })
+            if !s.workspace.customized
+                && (s.review.is_some() || s.disk.is_some() || s.flow.active())
+            {
+                let active = std::iter::once(Widget::Recovery)
+                    .chain(Widget::WORKFLOWS)
+                    .find(|&widget| self.widget_open(widget, w))
+                    .unwrap();
+                let layout = Node::Split {
+                    id: 1,
+                    axis: Axis::Horizontal,
+                    ratio: 204. / f32::from(t.size.width),
+                    first: Box::new(Node::Leaf(Widget::Folders)),
+                    second: Box::new(Node::Leaf(active)),
+                };
+                self.render_node(&layout, hide_folders, t, w, cx).unwrap()
+            } else {
+                s.workspace
+                    .root
+                    .as_ref()
+                    .and_then(|node| self.render_node(node, hide_folders, t, w, cx))
+                    .unwrap_or_else(|| {
+                        if s.workspace.floating.is_empty() {
+                            self.empty_workspace(t, cx).into_any_element()
+                        } else {
+                            div().flex_1().size_full().into_any_element()
+                        }
+                    })
+            }
         };
         let floating = s.workspace.maximized.is_none().then(|| {
             s.workspace
@@ -1355,7 +1562,6 @@ impl Browser {
             .min_h_0()
             .w_full()
             .flex()
-            .p_1p5()
             .bg(t.canvas)
             .on_drag_move::<FloatMove>(cx.listener(|b, event: &DragMoveEvent<FloatMove>, _, cx| {
                 let widget = event.drag(cx).0;
@@ -1450,6 +1656,11 @@ impl Browser {
                     }
                 },
             ))
+            .on_drop::<FloatMove>(cx.listener(|b, drag: &FloatMove, w, cx| {
+                if let Some(target) = b.session.workspace.drop.take() {
+                    b.drop_widget(drag.0, target, w, cx);
+                }
+            }))
             .on_drop::<WidgetDrag>(cx.listener(|b, drag: &WidgetDrag, w, cx| {
                 let target = b.session.workspace.drop.take().or_else(|| {
                     b.session.workspace.root.is_none().then_some(DropTarget {

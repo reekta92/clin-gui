@@ -6,7 +6,7 @@ fn wrapped_body_maps_platform_ranges_and_keeps_context_at_eof(cx: &mut TestAppCo
     let text = format!("🦀{}\n", "word ".repeat(120));
     let end = text.encode_utf16().count();
     let (field, cx) = cx.add_window_view(|w, cx| {
-        let field = Field::new(text, false, true, false, cx);
+        let field = Field::new(text, false, true, false, true, cx);
         field.focus.focus(w, cx);
         field
     });
@@ -41,7 +41,7 @@ fn wrapped_body_maps_platform_ranges_and_keeps_context_at_eof(cx: &mut TestAppCo
 #[gpui::test]
 fn unwrapped_unicode_paste_and_grapheme_delete_are_undoable(cx: &mut TestAppContext) {
     let (field, cx) = cx.add_window_view(|w, cx| {
-        let field = Field::new(String::new(), false, false, false, cx);
+        let field = Field::new(String::new(), false, false, false, false, cx);
         field.focus.focus(w, cx);
         field
     });

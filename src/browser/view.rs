@@ -1,6 +1,9 @@
 use super::*;
 use crate::preview::Block;
 mod editing;
+mod icons;
+use super::workspace::Widget;
+use icons::Icon;
 mod schedule;
 mod visual_view;
 mod workflows;
@@ -58,6 +61,7 @@ pub(super) enum Command {
     ToggleNotes,
     ToggleNote,
     ResetLayout,
+    Panels,
     Back,
     Next,
     Prev,
@@ -148,6 +152,7 @@ impl Focus {
 pub(super) struct Fonts {
     ui: &'static str,
     mono: &'static str,
+    narrow: &'static str,
 }
 
 impl Fonts {
@@ -162,11 +167,25 @@ impl Fonts {
         };
         Self {
             ui: choose(
-                &["IBM Plex Sans", "Noto Sans", "DejaVu Sans"],
+                &["Adwaita Sans", "IBM Plex Sans", "Noto Sans", "DejaVu Sans"],
+                ".SystemUIFont",
+            ),
+            narrow: choose(
+                &[
+                    "Nimbus Sans Narrow",
+                    "Liberation Sans Narrow",
+                    "Adwaita Sans",
+                ],
                 ".SystemUIFont",
             ),
             mono: choose(
-                &["Noto Sans Mono", "DejaVu Sans Mono", "Menlo", "Consolas"],
+                &[
+                    "Adwaita Mono",
+                    "Noto Sans Mono",
+                    "DejaVu Sans Mono",
+                    "Menlo",
+                    "Consolas",
+                ],
                 "monospace",
             ),
         }
@@ -176,38 +195,48 @@ impl Fonts {
 #[derive(Clone, Copy)]
 struct Theme {
     fonts: Fonts,
-    canvas: Hsla,
-    titlebar: Hsla,
-    paper: Hsla,
-    rail: Hsla,
-    ink: Hsla,
-    muted: Hsla,
-    edge: Hsla,
-    selected: Hsla,
-    accent: Hsla,
-    warning: Hsla,
+    size: Size<Pixels>,
+    colors: crate::signal::Colors,
+}
+
+impl std::ops::Deref for Theme {
+    type Target = crate::signal::Colors;
+    fn deref(&self) -> &Self::Target {
+        &self.colors
+    }
 }
 
 impl Theme {
     fn new(window: &Window, fonts: Fonts) -> Self {
-        let dark = matches!(
-            window.appearance(),
-            WindowAppearance::Dark | WindowAppearance::VibrantDark
-        );
-        let color = |light, dark_color| rgb(if dark { dark_color } else { light }).into();
         Self {
             fonts,
-            canvas: color(0xe5e9e3, 0x111416),
-            titlebar: color(0xecefe9, 0x161a1c),
-            paper: color(0xfffefa, 0x1e2224),
-            rail: color(0xf1f3ee, 0x181c1e),
-            ink: color(0x222e2b, 0xe7ede9),
-            muted: color(0x54645f, 0xafbcb7),
-            edge: color(0xd9dfd9, 0x394244),
-            selected: color(0xd9ebe4, 0x254740),
-            accent: color(0x096657, 0x83dbc7),
-            warning: color(0x883b0a, 0xffbc86),
+            size: window.viewport_size(),
+            colors: crate::signal::Colors::new(window),
         }
+    }
+
+    fn label(self, title: &str) -> Div {
+        div()
+            .font_family(self.fonts.narrow)
+            .text_size(px(15.))
+            .font_weight(FontWeight::BOLD)
+            .truncate()
+            .child(title.to_uppercase())
+    }
+
+    fn footer(self) -> Div {
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .h(px(if self.size.width < px(500.) { 29. } else { 33. }))
+            .border_t_1()
+            .border_color(self.edge)
+            .bg(self.rail)
+            .text_xs()
+            .text_color(self.muted)
     }
 
     fn pane(self, handle: &FocusHandle) -> Div {
@@ -255,6 +284,30 @@ impl Browser {
         cx: &mut Context<Self>,
     ) {
         use Command::*;
+        if self.session.disclosure.is_some()
+            && !matches!(action, Edit | Cancel | Escape | Quit | Enter | Next | Prev)
+        {
+            return;
+        }
+        if self.session.panels {
+            self.session.panels = false;
+            cx.notify();
+            if matches!(action, Escape | Panels) {
+                return;
+            }
+        }
+        if *action == Panels
+            && self.session.vault.is_some()
+            && self.session.palette.is_none()
+            && self.session.disclosure.is_none()
+            && self.session.flow.confirm.is_none()
+            && !self.session.flow.writing
+            && !self.session.resolving
+        {
+            self.session.panels = true;
+            cx.notify();
+            return;
+        }
         let input = self.input.focus_handle(cx);
         if input.is_focused(window)
             && self.input.read(cx).marked_range.is_some()
@@ -483,6 +536,10 @@ impl Browser {
         let revision = self.session.preview.as_ref().map(|p| p.revision.clone());
         let record = self.session.review.as_ref().map(|r| r.record.clone());
         let confirming = self.session.disclosure.is_some();
+        let primary = matches!(
+            action,
+            Command::Done | Command::Apply | Command::Edit | Command::NewEvent | Command::Open
+        );
         let editor = self.session.edit.as_ref().map(|e| e.body.entity_id());
         control
             .id(label)
@@ -495,15 +552,29 @@ impl Browser {
             })
             .cursor_pointer()
             .flex_none()
-            .px_2()
-            .py_1()
-            .rounded_md()
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap_1p5()
+            .px(px(if t.size.width < px(540.) { 6. } else { 10. }))
+            .h(px(29.))
+            .text_size(px(13.))
+            .rounded(px(4.))
             .border_1()
             .border_color(transparent_black())
-            .text_color(t.accent)
+            .text_color(t.ink)
             .font_weight(FontWeight::SEMIBOLD)
-            .hover(move |d| d.bg(t.selected))
-            .focus(move |d| d.border_color(t.accent))
+            .when(!primary, |d| {
+                d.hover(move |d| d.bg(t.cap).text_color(t.accent))
+                    .focus(move |d| d.border_color(t.accent))
+            })
+            .when(primary, |d| {
+                d.bg(t.key)
+                    .text_color(t.key_ink)
+                    .hover(move |d| d.bg(rgb(0xffd379)))
+                    .focus(move |d| d.border_color(t.key_ink))
+            })
+            .when(action == Command::Discard, |d| d.text_color(t.warning))
             .on_click(cx.listener(move |this, _, w, cx| {
                 if let Some(owner) = &owner
                     && !this
@@ -536,11 +607,57 @@ impl Browser {
                 }
                 this.command(&action, w, cx)
             }))
-            .child(label)
+            .when_some(
+                match action {
+                    Command::Search => Some(Icon::Search),
+                    Command::Commands => Some(Icon::Cmd),
+                    Command::Panels => Some(Icon::Layout),
+                    Command::Refresh => Some(Icon::Refresh),
+                    Command::Headings => Some(Icon::List),
+                    Command::Filter if self.session.edit.is_some() => Some(Icon::Search),
+                    Command::Manage => Some(Icon::Calendar),
+                    _ => None,
+                },
+                |d, i| d.child(i.draw(t.ink)),
+            )
+            .when(
+                !(t.size.width < px(760.) && matches!(action, Command::Commands | Command::Panels)),
+                |d| d.child(label),
+            )
+            .when(action == Command::Panels && t.size.width >= px(760.), |d| {
+                d.child(Icon::Down.draw(t.muted).size(px(13.)))
+            })
+            .when(
+                action == Command::Commands && t.size.width >= px(1020.),
+                |d| {
+                    d.child(
+                        div()
+                            .px_1()
+                            .border_1()
+                            .border_color(t.edge)
+                            .rounded_sm()
+                            .text_xs()
+                            .font_weight(FontWeight::NORMAL)
+                            .text_color(t.muted)
+                            .child("Ctrl Shift P"),
+                    )
+                },
+            )
     }
 
-    fn folders(&self, t: Theme, cx: &Context<Self>) -> impl IntoElement {
+    fn folders(&self, t: Theme, w: &Window, cx: &Context<Self>) -> impl IntoElement {
         let view = cx.entity();
+        let tools = Widget::WORKFLOWS
+            .into_iter()
+            .filter(|&x| x != Widget::Settings && self.widget_available(x))
+            .collect::<Vec<_>>();
+        let bottom = [Widget::Recovery, Widget::Settings]
+            .into_iter()
+            .filter(|&x| self.widget_available(x))
+            .collect::<Vec<_>>();
+        let space =
+            (t.size.height - px(96. + 33. * (tools.len() + bottom.len()) as f32)).max(px(95.));
+        let height = px(31. * self.session.tree.rows.len() as f32).min(space);
         t.pane(&self.focus.tree)
             .id("tree")
             .role(Role::Tree)
@@ -548,6 +665,9 @@ impl Browser {
             .flex_1()
             .size_full()
             .bg(t.rail)
+            .px_2()
+            .py_2()
+            .overflow_y_scroll()
             .border_color(t.rail)
             .on_mouse_down(
                 MouseButton::Left,
@@ -587,45 +707,70 @@ impl Browser {
                                     .when(cursor, |d| d.aria_active_descendant())
                                     .flex()
                                     .items_center()
-                                    .h(px(34.))
+                                    .h(px(31.))
+                                    .rounded(px(4.))
                                     .w_full()
                                     .px_2()
                                     .pl(px(8. + row.level.saturating_sub(1).min(7) as f32 * 14.))
                                     .border_1()
                                     .border_color(if cursor { t.accent } else { t.rail })
                                     .when(selected, |d| {
-                                        d.bg(t.selected).font_weight(FontWeight::SEMIBOLD)
+                                        d.bg(t.selected)
+                                            .text_color(t.accent)
+                                            .font_weight(FontWeight::SEMIBOLD)
                                     })
                                     .hover(move |d| d.bg(t.selected))
                                     .cursor_pointer()
                                     .child(
                                         div()
                                             .id(("toggle", i))
-                                            .w(px(22.))
+                                            .w(px(18.))
                                             .flex_none()
                                             .text_color(t.muted)
                                             .when(row.branch, |d| {
-                                                d.child(if expanded { "▾" } else { "▸" }).on_click(
-                                                    move |_, w, cx| {
-                                                        cx.stop_propagation();
-                                                        toggle.update(cx, |b, cx| {
-                                                            b.focus.tree.focus(w, cx);
-                                                            let s = &mut b.session;
-                                                            if s.tree
-                                                                .rows
-                                                                .get(i)
-                                                                .is_some_and(|r| r.path == branch)
-                                                            {
-                                                                s.tree
-                                                                    .toggle(i, &s.catalog.folders);
-                                                            }
-                                                            cx.notify();
-                                                        });
-                                                    },
+                                                d.child(
+                                                    if expanded { Icon::Down } else { Icon::Right }
+                                                        .draw(t.muted)
+                                                        .size(px(13.)),
                                                 )
+                                                .on_click(move |_, w, cx| {
+                                                    cx.stop_propagation();
+                                                    toggle.update(cx, |b, cx| {
+                                                        b.focus.tree.focus(w, cx);
+                                                        let s = &mut b.session;
+                                                        if s.tree
+                                                            .rows
+                                                            .get(i)
+                                                            .is_some_and(|r| r.path == branch)
+                                                        {
+                                                            s.tree.toggle(i, &s.catalog.folders);
+                                                        }
+                                                        cx.notify();
+                                                    });
+                                                })
                                             }),
                                     )
-                                    .child(div().truncate().child(label))
+                                    .child(
+                                        if i == 0 { Icon::Folders } else { Icon::Folder }
+                                            .draw(if selected { t.accent } else { t.muted }),
+                                    )
+                                    .child(div().ml_2().flex_1().min_w_0().truncate().child(label))
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(if selected { t.accent } else { t.muted })
+                                            .child(
+                                                if i == 0 {
+                                                    b.session.catalog.notes.len()
+                                                } else {
+                                                    *b.session
+                                                        .folder_counts
+                                                        .get(&row.path)
+                                                        .unwrap_or(&0)
+                                                }
+                                                .to_string(),
+                                            ),
+                                    )
                                     .on_click(move |_, w, cx| {
                                         choose.update(cx, |b, cx| {
                                             if b.session
@@ -643,14 +788,37 @@ impl Browser {
                     },
                 )
                 .track_scroll(&self.session.tree_scroll)
-                .flex_1()
+                .flex_none()
+                .h(height)
                 .w_full(),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .mt_3()
+                    .pt_3()
+                    .border_t_1()
+                    .border_color(t.edge)
+                    .children(tools.into_iter().map(|x| self.dock_chip(x, t, w, cx))),
+            )
+            .child(div().flex_1())
+            .child(
+                div()
+                    .flex_none()
+                    .mt_2()
+                    .pt_2()
+                    .border_t_1()
+                    .border_color(t.edge)
+                    .children(bottom.into_iter().map(|x| self.dock_chip(x, t, w, cx))),
             )
     }
 
     fn notes(&self, t: Theme, w: &Window, cx: &Context<Self>) -> impl IntoElement {
         let s = &self.session;
         let view = cx.entity();
+        if s.search.is_some() {
+            return self.search_results(t, cx).into_any_element();
+        }
         let count = s.catalog.notes.len();
         let message = if s.filter.task.is_some() {
             "Filtering…"
@@ -673,7 +841,12 @@ impl Browser {
             .child(
                 div()
                     .mx_3()
-                    .mt_3()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap_2()
+                    .bg(t.paper)
+                    .my_3()
                     .px_2()
                     .py_1()
                     .rounded_md()
@@ -682,134 +855,183 @@ impl Browser {
                     .when(self.input.focus_handle(cx).is_focused(w), |d| {
                         d.border_color(t.accent)
                     })
-                    .child(self.input.clone()),
+                    .child(Icon::Search.draw(t.muted).text_color(t.accent))
+                    .child(div().min_w_0().flex_1().child(self.input.clone())),
             )
             .child(
-                div()
-                    .px_4()
-                    .py_2()
-                    .text_sm()
-                    .text_color(t.muted)
-                    .truncate()
-                    .child(format!(
-                        "{} / {}   {}",
-                        s.visible.len(),
-                        count,
-                        if s.tree.scope.is_empty() {
-                            "All notes"
-                        } else {
-                            &s.tree.scope
-                        }
-                    )),
-            )
-            .when(s.search.is_some(), |d| d.child(self.search_results(t, cx)))
-            .when(s.search.is_none(), |d| {
-                d.child(
-                    t.pane(&self.focus.notes)
-                        .flex_1()
-                        .id("results")
-                        .debug_selector(|| "results".into())
-                        .role(Role::ListBox)
-                        .aria_label("Notes")
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|b, _, w, cx| b.focus.notes.focus(w, cx)),
-                        )
-                        .when(s.visible.is_empty(), |d| {
-                            d.child(div().p_4().child(message))
+                t.pane(&self.focus.notes)
+                    .border_color(t.rail)
+                    .flex_1()
+                    .id("results")
+                    .debug_selector(|| "results".into())
+                    .role(Role::ListBox)
+                    .aria_label("Notes")
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|b, _, w, cx| b.focus.notes.focus(w, cx)),
+                    )
+                    .when(s.visible.is_empty(), |d| {
+                        d.child(div().p_4().child(message))
+                    })
+                    .child(
+                        uniform_list("notes", s.visible.len(), move |range, _, cx| {
+                            let s = &view.read(cx).session;
+                            range
+                                .map(|i| {
+                                    let n = &s.catalog.notes[s.visible[i]];
+                                    let selected = s.row == Some(i);
+                                    let id = n.id.clone();
+                                    let choose = view.clone();
+                                    let owner = s.vault.clone();
+                                    div()
+                                        .id(n.id.clone())
+                                        .role(Role::ListBoxOption)
+                                        .aria_label(format!("{} {}", n.title, n.id))
+                                        .aria_selected(selected)
+                                        .when(selected, |d| d.aria_active_descendant())
+                                        .h(px(58.))
+                                        .w_full()
+                                        .py_2()
+                                        .px_3()
+                                        .border_b_1()
+                                        .border_color(t.edge)
+                                        .cursor_pointer()
+                                        .when(selected, |d| d.bg(t.selected).text_color(t.accent))
+                                        .when(!selected, |d| d.hover(move |d| d.bg(t.cap)))
+                                        .child(
+                                            div()
+                                                .truncate()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .child(n.title.clone()),
+                                        )
+                                        .child(
+                                            div()
+                                                .truncate()
+                                                .text_xs()
+                                                .text_color(t.muted)
+                                                .child(n.id.clone()),
+                                        )
+                                        .on_click(move |event, w, cx| {
+                                            choose.update(cx, |b, cx| {
+                                                let s = &b.session;
+                                                if !owner
+                                                    .as_ref()
+                                                    .zip(s.vault.as_ref())
+                                                    .is_some_and(|(a, b)| Arc::ptr_eq(a, b))
+                                                {
+                                                    return;
+                                                }
+                                                if !s
+                                                    .visible
+                                                    .get(i)
+                                                    .is_some_and(|&j| s.catalog.notes[j].id == id)
+                                                {
+                                                    return;
+                                                }
+                                                b.session.menu = None;
+                                                b.select(Some(i), cx);
+                                                if b.session.edit.is_some() {
+                                                    return;
+                                                }
+                                                if event.click_count() == 2
+                                                    && !b
+                                                        .session
+                                                        .workspace
+                                                        .contains(super::workspace::Widget::Note)
+                                                {
+                                                    b.open_widget(
+                                                        super::workspace::Widget::Note,
+                                                        w,
+                                                        cx,
+                                                    );
+                                                } else if compact(w)
+                                                    && !b.session.workspace.customized
+                                                {
+                                                    b.session.reading = true;
+                                                    b.focus.reader.focus(w, cx);
+                                                } else {
+                                                    b.focus.notes.focus(w, cx);
+                                                }
+                                            })
+                                        })
+                                })
+                                .collect()
                         })
-                        .child(
-                            uniform_list("notes", s.visible.len(), move |range, _, cx| {
-                                let s = &view.read(cx).session;
-                                range
-                                    .map(|i| {
-                                        let n = &s.catalog.notes[s.visible[i]];
-                                        let selected = s.row == Some(i);
-                                        let id = n.id.clone();
-                                        let choose = view.clone();
-                                        let owner = s.vault.clone();
-                                        div()
-                                            .id(n.id.clone())
-                                            .role(Role::ListBoxOption)
-                                            .aria_label(format!("{} {}", n.title, n.id))
-                                            .aria_selected(selected)
-                                            .when(selected, |d| d.aria_active_descendant())
-                                            .h(px(58.))
-                                            .w_full()
-                                            .py_2()
-                                            .px_3()
-                                            .border_l_2()
-                                            .border_color(t.paper)
-                                            .cursor_pointer()
-                                            .when(selected, |d| {
-                                                d.bg(t.selected).border_color(t.accent)
-                                            })
-                                            .when(!selected, |d| d.hover(move |d| d.bg(t.rail)))
-                                            .child(
-                                                div()
-                                                    .truncate()
-                                                    .font_weight(FontWeight::SEMIBOLD)
-                                                    .child(n.title.clone()),
-                                            )
-                                            .child(
-                                                div()
-                                                    .truncate()
-                                                    .text_sm()
-                                                    .text_color(t.muted)
-                                                    .child(n.id.clone()),
-                                            )
-                                            .on_click(move |event, w, cx| {
-                                                choose.update(cx, |b, cx| {
-                                                    let s = &b.session;
-                                                    if !owner
-                                                        .as_ref()
-                                                        .zip(s.vault.as_ref())
-                                                        .is_some_and(|(a, b)| Arc::ptr_eq(a, b))
-                                                    {
-                                                        return;
-                                                    }
-                                                    if !s.visible.get(i).is_some_and(|&j| {
-                                                        s.catalog.notes[j].id == id
-                                                    }) {
-                                                        return;
-                                                    }
-                                                    b.session.menu = None;
-                                                    b.select(Some(i), cx);
-                                                    if b.session.edit.is_some() {
-                                                        return;
-                                                    }
-                                                    if event.click_count() == 2
-                                                        && !b.session.workspace.contains(
-                                                            super::workspace::Widget::Note,
-                                                        )
-                                                    {
-                                                        b.open_widget(
-                                                            super::workspace::Widget::Note,
-                                                            w,
-                                                            cx,
-                                                        );
-                                                    } else if compact(w)
-                                                        && !b.session.workspace.customized
-                                                    {
-                                                        b.session.reading = true;
-                                                        b.focus.reader.focus(w, cx);
-                                                    } else {
-                                                        b.focus.notes.focus(w, cx);
-                                                    }
-                                                })
-                                            })
-                                    })
-                                    .collect()
-                            })
-                            .track_scroll(&s.notes_scroll)
-                            .flex_1()
-                            .w_full(),
-                        ),
-                )
-            })
+                        .track_scroll(&s.notes_scroll)
+                        .flex_1()
+                        .w_full(),
+                    ),
+            )
+            .child(
+                t.footer()
+                    .child(div().flex_1().truncate().child(if s.tree.scope.is_empty() {
+                        "All notes".to_string()
+                    } else {
+                        s.tree.scope.clone()
+                    }))
+                    .child(format!("{} / {}", s.visible.len(), count)),
+            )
+            .into_any_element()
     }
 
-    fn reader(&self, t: Theme, w: &Window, cx: &Context<Self>) -> impl IntoElement {
+    fn note_actions(&self, t: Theme, w: &Window, cx: &Context<Self>) -> Div {
+        let s = &self.session;
+        let row = div()
+            .flex()
+            .flex_none()
+            .flex_wrap()
+            .items_center()
+            .gap_1()
+            .when(t.size.width < px(400.), |d| {
+                d.bg(t.rail).px_1().py_1().justify_end()
+            })
+            .when(compact(w) && !s.workspace.customized, |d| {
+                d.child(self.button("Back", Command::Back, t, cx))
+            });
+        if let Some(e) = &s.edit {
+            row.child(self.button("Find", Command::Filter, t, cx))
+                .when(e.readonly, |d| {
+                    d.child(self.button("Edit", Command::Edit, t, cx))
+                })
+                .when(
+                    !e.readonly
+                        && !matches!(
+                            e.problem,
+                            Some(edit::Problem::Conflict | edit::Problem::Uncertain)
+                        ),
+                    |d| {
+                        d.child(self.button(
+                            if e.problem.is_some() { "Retry" } else { "Save" },
+                            Command::Save,
+                            t,
+                            cx,
+                        ))
+                    },
+                )
+                .child(self.button("Done", Command::Done, t, cx))
+        } else {
+            row.when(
+                s.preview.as_ref().is_some_and(|p| !p.headings.is_empty()),
+                |d| {
+                    d.child(self.button(
+                        if s.menu.is_some() {
+                            "Close headings"
+                        } else {
+                            "Headings"
+                        },
+                        Command::Headings,
+                        t,
+                        cx,
+                    ))
+                },
+            )
+            .when(s.preview.is_some() && s.read.task.is_none(), |d| {
+                d.child(self.button("Edit", Command::Edit, t, cx))
+            })
+        }
+    }
+
+    fn reader(&self, t: Theme, _w: &Window, cx: &Context<Self>) -> impl IntoElement {
         let s = &self.session;
         let p = s.preview.as_ref();
         let id = s.selected.as_deref().unwrap_or_default();
@@ -828,7 +1050,12 @@ impl Browser {
         } else {
             "Empty note"
         };
-        t.pane(&self.focus.reader)
+        div()
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .min_h_0()
+            .overflow_hidden()
             .id("reader")
             .debug_selector(|| "reader".into())
             .role(Role::Document)
@@ -839,53 +1066,27 @@ impl Browser {
                 MouseButton::Left,
                 cx.listener(|b, _, w, cx| b.focus.reader.focus(w, cx)),
             )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .p_3()
-                    .gap_3()
-                    .border_b_1()
-                    .border_color(t.edge)
-                    .when(compact(w) && !s.workspace.customized, |d| {
-                        d.child(self.button("Back", Command::Back, t, cx))
-                    })
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .text_lg()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .truncate()
-                                    .child(title),
-                            )
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(t.muted)
-                                    .truncate()
-                                    .text_ellipsis_middle()
-                                    .child(id.to_owned()),
-                            ),
-                    )
-                    .when(p.is_some_and(|p| !p.headings.is_empty()), |d| {
-                        d.child(self.button(
-                            if s.menu.is_some() {
-                                "Close headings"
-                            } else {
-                                "Headings"
-                            },
-                            Command::Headings,
-                            t,
-                            cx,
-                        ))
-                    })
-                    .when(p.is_some() && s.read.task.is_none(), |d| {
-                        d.child(self.button("Edit", Command::Edit, t, cx))
-                    }),
-            )
+            .when(!title.is_empty() && s.menu.is_none(), |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .justify_center()
+                        .flex_none()
+                        .px_6()
+                        .mt(px(if t.size.width >= px(760.) { 28. } else { 18. }))
+                        .mb_3()
+                        .child(
+                            div()
+                                .w_full()
+                                .max_w(px(680.))
+                                .truncate()
+                                .text_size(px(if t.size.width >= px(760.) { 30. } else { 26. }))
+                                .line_height(px(37.))
+                                .font_weight(FontWeight::BOLD)
+                                .child(title),
+                        ),
+                )
+            })
             .when(p.is_some_and(|p| p.excerpt), |d| {
                 d.child(
                     div()
@@ -958,6 +1159,19 @@ impl Browser {
                     )
                 }
             })
+            .child(
+                t.footer()
+                    .child(Icon::Lock.draw(t.muted))
+                    .child("Read-only")
+                    .child(div().flex_1())
+                    .when(
+                        id.ends_with(".md")
+                            && p.is_some()
+                            && s.search.is_none()
+                            && self.widget_available(Widget::Calendar),
+                        |d| d.child(self.button("Note events", Command::Manage, t, cx)),
+                    ),
+            )
     }
 }
 
@@ -978,13 +1192,19 @@ fn block(b: &Block, t: Theme, plain: bool, target: bool) -> AnyElement {
             if style.strong || b.heading > 0 {
                 face.weight = FontWeight::BOLD;
             }
-            if style.emphasis {
+            if style.emphasis || b.quote {
                 face.style = FontStyle::Italic;
             }
             TextRun {
                 len: *len,
                 font: face,
-                color: if target { t.accent } else { t.ink },
+                color: if target {
+                    t.accent
+                } else if b.quote {
+                    t.quote
+                } else {
+                    t.ink
+                },
                 background_color: style.code.then_some(t.selected),
                 underline: None,
                 strikethrough: style.strike.then_some(StrikethroughStyle {
@@ -1007,7 +1227,7 @@ fn block(b: &Block, t: Theme, plain: bool, target: bool) -> AnyElement {
             div()
                 .id("section")
                 .w_full()
-                .max_w(rems(41.))
+                .max_w(px(680.))
                 .min_h(rems(1.55))
                 .pl(px(b.indent.min(8) as f32 * 16.))
                 .when(b.heading > 0, |d| {
@@ -1019,7 +1239,7 @@ fn block(b: &Block, t: Theme, plain: bool, target: bool) -> AnyElement {
                 .when(b.code, |d| d.bg(t.rail).p_3().rounded_md())
                 .when(b.rule, |d| d.border_b_1().border_color(t.edge))
                 .text_size(rems(size))
-                .line_height(rems(size * 1.52))
+                .line_height(rems(size * 1.62))
                 .when(!b.text.is_empty(), |d| d.child(text)),
         )
         .into_any_element()
@@ -1037,7 +1257,13 @@ impl Render for Browser {
         self.session.flow.frame = Arc::new(());
         let t = Theme::new(w, self.fonts);
         let active = self.session.vault.is_some();
-        let solo_flow = compact(w) && self.session.flow.active();
+        let s = &mut self.session;
+        s.workspace.arrange(
+            s.search.is_some(),
+            Self::workspace_viewport(w),
+            wide(w) || s.folders,
+        );
+        let solo_flow = compact(w) && s.flow.active();
         let (show_tree, show_notes, show_reader) = self.visible_browse_flags(w);
         if self.session.palette.is_some() || self.session.flow.active() {
             // Focus belongs to the active surface, not the responsive reader panes.
@@ -1072,14 +1298,6 @@ impl Render for Browser {
             ""
         };
         let failed = s.catalog.failed.len();
-        let dock_widgets = [
-            super::workspace::Widget::Folders,
-            super::workspace::Widget::Notes,
-            super::workspace::Widget::Note,
-        ]
-        .into_iter()
-        .chain(super::workspace::Widget::WORKFLOWS)
-        .chain([super::workspace::Widget::Recovery]);
         let root = div()
             .id("browser")
             .key_context("Browser")
@@ -1090,60 +1308,13 @@ impl Render for Browser {
             .flex_col()
             .bg(t.paper)
             .text_color(t.ink)
-            .text_sm();
+            .text_size(px(13.))
+            .line_height(px(19.));
+        let root = root.child(self.command_bar(name, t, w, cx));
         let root = if solo_flow {
             root.child(self.workflow_view(t, w, cx))
         } else {
-            root.child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_1()
-                    .px_3()
-                    .py_1p5()
-                    .bg(t.rail)
-                    .border_b_1()
-                    .border_color(t.edge)
-                    .child(
-                        div()
-                            .min_w_0()
-                            .max_w(px(180.))
-                            .truncate()
-                            .pr_2()
-                            .font_weight(FontWeight::BOLD)
-                            .child(name),
-                    )
-                    .when(active, |d| {
-                        d.child(
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .items_center()
-                                .gap_1()
-                                .flex_1()
-                                .min_w_0()
-                                .children(
-                                    dock_widgets
-                                        .filter(|&widget| self.widget_available(widget))
-                                        .map(|widget| self.dock_chip(widget, t, w, cx)),
-                                ),
-                        )
-                    })
-                    .when(!active, |d| d.child(div().flex_1()))
-                    .when(active && s.workspace.customized, |d| {
-                        d.child(self.button("Reset layout", Command::ResetLayout, t, cx))
-                    })
-                    .child(self.button("Commands", Command::Commands, t, cx))
-                    .when(active, |d| {
-                        d.child(self.button("Search", Command::Search, t, cx))
-                    })
-                    .when(active, |d| {
-                        d.child(self.button("Refresh", Command::Refresh, t, cx))
-                    })
-                    .child(self.button("Open folder…", Command::Open, t, cx)),
-            )
-            .when(s.created.is_some() && s.edit.is_none(), |d| {
+            root.when(s.created.is_some() && s.edit.is_none(), |d| {
                 d.child(self.button("Show created note", Command::ShowCreated, t, cx))
             })
             .when(s.entry.task.is_some(), |d| {
@@ -1157,18 +1328,6 @@ impl Render for Browser {
                         .px_3()
                         .child(div().flex_1().text_color(t.warning).child(message))
                         .child(self.button("Dismiss", Command::Dismiss, t, cx)),
-                )
-            })
-            .when(s.disclosure.is_some(), |d| {
-                let message = "Edits autosave after 2 seconds. Private plaintext drafts in .clin \
-                    may be applied by the terminal after you leave.";
-                d.child(
-                    div().px_4().py_2().bg(t.rail).child(message).child(
-                        div()
-                            .flex()
-                            .child(self.button("Enable editing (Ctrl+E)", Command::Edit, t, cx))
-                            .child(self.button("Cancel", Command::Cancel, t, cx)),
-                    ),
                 )
             })
             .when_some(self.progress.clone(), |d, text| {
@@ -1213,21 +1372,47 @@ impl Render for Browser {
                     div()
                         .flex_1()
                         .min_h_0()
-                        .w_full()
                         .flex()
                         .items_center()
                         .justify_center()
                         .child(
                             div()
-                                .text_lg()
-                                .text_color(t.muted)
-                                .child("Open an existing folder to read saved notes."),
+                                .flex()
+                                .flex_col()
+                                .items_center()
+                                .gap_3()
+                                .px_4()
+                                .child(
+                                    Icon::Folderopen
+                                        .draw(t.muted)
+                                        .size(px(38.))
+                                        .text_color(t.accent),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(22.))
+                                        .font_weight(FontWeight::BOLD)
+                                        .child("Open a vault"),
+                                )
+                                .child(div().text_color(t.muted).child(
+                                    "Browse an existing folder of Markdown or plain-text notes.",
+                                ))
+                                .child(self.button("Open folder…", Command::Open, t, cx)),
                         ),
                 )
             })
             .when(active, |d| d.child(self.workspace_view(t, w, cx)))
         };
-        root.when(s.palette.is_some(), |d| {
+        root.when(s.panels && !cx.has_active_drag(), |d|d.child(self.panel_menu(t,w,cx)))
+           .when(s.disclosure.is_some(),|d| d.child(
+               div().absolute().inset_0().occlude().bg(black().opacity(0.52)).flex().items_center().justify_center().px_3()
+                .child(div().id("first-edit").role(Role::Dialog).aria_label("Enable editing").w_full().max_w(px(555.)).rounded_lg().bg(t.panel).border_1().border_color(t.rule).shadow_lg()
+                    .child(div().p_5().child(div().text_xl().font_weight(FontWeight::SEMIBOLD).mb_3().child("Enable editing in this vault?"))
+                        .child("Edits autosave after 2 seconds. Private plaintext drafts in .clin may be applied by the terminal after you leave."))
+                    .child(div().flex().items_center().p_3().border_t_1().border_color(t.edge)
+                        .child(self.button("Cancel",Command::Cancel,t,cx)).child(div().flex_1())
+                        .child(self.button("Enable editing (Ctrl+E)",Command::Edit,t,cx))))))
+           .when(s.palette.is_some(), |d| {
             d.child(self.palette_view(t, w, cx))
         })
     }

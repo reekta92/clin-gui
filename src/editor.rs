@@ -27,12 +27,19 @@ impl Focusable for Field {
 }
 
 impl Field {
-    pub fn new(text: String, title: bool, wrap: bool, readonly: bool, cx: &App) -> Self {
+    pub fn new(
+        text: String,
+        title: bool,
+        wrap: bool,
+        readonly: bool,
+        markdown: bool,
+        cx: &App,
+    ) -> Self {
         Self {
             buffer: Buffer::new(text, title),
             readonly,
             focus: cx.focus_handle().tab_stop(true),
-            view: Viewport::new(wrap && !title),
+            view: Viewport::new(wrap && !title, markdown),
             dragging: false,
             preferred: None,
             reveal: true,
@@ -40,9 +47,14 @@ impl Field {
     }
     pub fn current_line(&self) -> usize {
         1 + self.buffer.text[..self.buffer.selection.cursor]
-            .bytes()
-            .filter(|&b| b == b'\n')
+            .matches('\n')
             .count()
+    }
+
+    pub fn current_column(&self) -> usize {
+        use unicode_segmentation::UnicodeSegmentation;
+        let before = &self.buffer.text[..self.buffer.selection.cursor];
+        before.rsplit('\n').next().unwrap().graphemes(true).count() + 1
     }
 
     pub fn jump(&mut self, line: usize, cx: &mut Context<Self>) {

@@ -41,6 +41,7 @@ impl Line {
 /// viewport is shaped, including after a jump to the end of a large document.
 pub(super) struct Viewport {
     wrap: bool,
+    markdown: bool,
     top: usize,
     shift: Point<Pixels>,
     bounds: Bounds<Pixels>,
@@ -50,9 +51,10 @@ pub(super) struct Viewport {
 }
 
 impl Viewport {
-    pub fn new(wrap: bool) -> Self {
+    pub fn new(wrap: bool, markdown: bool) -> Self {
         Self {
             wrap,
+            markdown,
             top: 0,
             shift: Point::default(),
             bounds: Bounds::default(),
@@ -79,6 +81,27 @@ impl Viewport {
             underline: None,
             strikethrough: None,
         };
+        let mut runs = vec![run];
+        if self.markdown
+            && let Some((marker, _)) = display.split_once(' ')
+        {
+            let heading = (1..=6).contains(&marker.len()) && marker.bytes().all(|c| c == b'#');
+            if heading || matches!(marker, ">" | "-" | "*" | "+") {
+                let colors = crate::signal::Colors::new(w);
+                let mut tail = runs[0].clone();
+                runs[0].len = marker.len();
+                runs[0].color = colors.accent;
+                tail.len -= marker.len();
+                if heading {
+                    tail.font.weight = FontWeight::BOLD;
+                }
+                if marker == ">" {
+                    tail.font.style = FontStyle::Italic;
+                    tail.color = colors.quote;
+                }
+                runs.push(tail);
+            }
+        }
         let width = self
             .wrap
             .then_some((self.bounds.size.width - px(3.)).max(px(12.)));
@@ -87,7 +110,7 @@ impl Viewport {
             .shape_text(
                 display.into(),
                 self.style.font_size.to_pixels(w.rem_size()),
-                &[run],
+                &runs,
                 width,
                 None,
             )
@@ -243,6 +266,17 @@ impl Viewport {
         w: &mut Window,
         cx: &mut App,
     ) {
+        let colors = crate::signal::Colors::new(w);
+        let mut bounds = bounds;
+        let gutter = if b.title {
+            px(0.)
+        } else if bounds.size.width >= px(720.) {
+            px(48.)
+        } else {
+            px(38.)
+        };
+        bounds.origin.x += gutter;
+        bounds.size.width = (bounds.size.width - gutter).max(px(1.));
         let reveal = reveal || self.bounds.size != bounds.size;
         self.bounds = bounds;
         self.height = w.line_height().max(px(1.));
@@ -290,30 +324,59 @@ impl Viewport {
                 self.layout(text, w);
             }
         }
-        let selection = b.selection.range();
-        if !selection.is_empty() || focused {
-            for rect in self.rectangles(selection.clone()) {
-                w.paint_quad(fill(
-                    rect,
-                    if selection.is_empty() {
-                        self.style.color
-                    } else {
-                        rgba(0x42998966).into()
-                    },
-                ));
+        if !b.title {
+            let first = text[..self.top].matches('\n').count() + 1;
+            for (i, row) in self.lines.iter().enumerate() {
+                let label = (first + i).to_string();
+                let active = (row.start..=row.end).contains(&cursor);
+                let run = TextRun {
+                    len: label.len(),
+                    font: self.style.font(),
+                    color: if active { colors.accent } else { colors.muted },
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
+                let number = w
+                    .text_system()
+                    .shape_line(label.into(), px(12.), &[run], None);
+                let origin = point(bounds.left() - gutter, row.origin.y);
+                let _ = number.paint(
+                    origin,
+                    self.height,
+                    TextAlign::Right,
+                    Some(gutter - px(12.)),
+                    w,
+                    cx,
+                );
             }
         }
-        if let Some(mark) = &b.marked {
-            for mut rect in self.rectangles(mark.clone()) {
-                rect.origin.y = rect.bottom() - px(2.);
-                rect.size.height = px(1.);
-                w.paint_quad(fill(rect, self.style.color));
+        w.with_content_mask(Some(ContentMask { bounds }), |w| {
+            let selection = b.selection.range();
+            if !selection.is_empty() || focused {
+                for rect in self.rectangles(selection.clone()) {
+                    w.paint_quad(fill(
+                        rect,
+                        if selection.is_empty() {
+                            colors.accent
+                        } else {
+                            colors.accent.opacity(0.28)
+                        },
+                    ));
+                }
             }
-        }
-        for row in &self.lines {
-            let _ = row
-                .shape
-                .paint(row.origin, self.height, TextAlign::Left, None, w, cx);
-        }
+            if let Some(mark) = &b.marked {
+                for mut rect in self.rectangles(mark.clone()) {
+                    rect.origin.y = rect.bottom() - px(2.);
+                    rect.size.height = px(1.);
+                    w.paint_quad(fill(rect, self.style.color));
+                }
+            }
+            for row in &self.lines {
+                let _ = row
+                    .shape
+                    .paint(row.origin, self.height, TextAlign::Left, None, w, cx);
+            }
+        });
     }
 }

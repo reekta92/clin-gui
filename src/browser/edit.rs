@@ -364,13 +364,14 @@ impl Browser {
             title: note.title.clone(),
             body: note.content.as_str().into(),
         };
-        let title = cx.new(|cx| Field::new(note.title, true, false, readonly, cx));
+        let title = cx.new(|cx| Field::new(note.title, true, false, readonly, false, cx));
         let body = cx.new(|cx| {
             Field::new(
                 note.content,
                 false,
                 vault.config.editor.soft_wrap,
                 readonly,
+                saved.snapshot.id().ends_with(".md"),
                 cx,
             )
         });

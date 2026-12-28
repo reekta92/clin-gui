@@ -174,18 +174,21 @@ impl Browser {
         true
     }
 
-    pub(super) fn editor_view(&self, t: Theme, w: &Window, cx: &Context<Self>) -> impl IntoElement {
+    pub(super) fn editor_view(
+        &self,
+        t: Theme,
+        _w: &Window,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
         let s = &self.session;
         let e = s.edit.as_ref().unwrap();
         let problem = e.problem;
         let rejected = e.body.read(cx).buffer.rejected || e.title.read(cx).buffer.rejected;
-        let edge = |field: &Entity<crate::editor::Field>| {
-            if field.focus_handle(cx).is_focused(w) {
-                t.accent
-            } else {
-                t.edge
-            }
-        };
+        let body = e.body.read(cx);
+        let roomy = t.size.width >= px(760.);
+        let condensed = t.size.height < px(400.) || problem.is_some();
+        let gutter = if roomy { 48. } else { 38. };
+        let saved = problem.is_none() && !e.dirty && !e.readonly && !e.busy();
         div()
             .flex_1()
             .size_full()
@@ -194,50 +197,6 @@ impl Browser {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .px_2()
-                    .py_1()
-                    .border_b_1()
-                    .border_color(t.edge)
-                    .when(compact(w) && !s.workspace.customized, |d| {
-                        d.child(self.button("Back", Command::Back, t, cx))
-                    })
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_ellipsis_middle()
-                            .child(s.selected.clone().unwrap_or_default()),
-                    )
-                    .child(
-                        div()
-                            .id("status")
-                            .role(Role::Status)
-                            .text_color(t.muted)
-                            .child(e.status()),
-                    )
-                    .child(self.button("Find", Command::Filter, t, cx))
-                    .when(e.readonly, |d| {
-                        d.child(self.button("Edit", Command::Edit, t, cx))
-                    })
-                    .when(
-                        !e.readonly
-                            && !matches!(problem, Some(Problem::Conflict | Problem::Uncertain)),
-                        |d| {
-                            d.child(self.button(
-                                if problem.is_some() { "Retry" } else { "Save" },
-                                Command::Save,
-                                t,
-                                cx,
-                            ))
-                        },
-                    )
-                    .child(self.button("Done", Command::Done, t, cx)),
-            )
             .when_some(e.warning, |d, text| {
                 d.child(div().px_3().text_color(t.warning).child(text))
             })
@@ -313,37 +272,105 @@ impl Browser {
             })
             .child(
                 div()
-                    .mx_3()
-                    .my_2()
-                    .h(px(32.))
-                    .flex_none()
-                    .border_b_1()
-                    .border_color(edge(&e.title))
-                    .text_lg()
-                    .line_height(px(28.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(e.title.clone()),
-            )
-            .child(
-                div()
-                    .mx_2()
-                    .mb_2()
                     .flex_1()
                     .min_h_0()
-                    .border_1()
-                    .rounded_md()
-                    .border_color(edge(&e.body))
-                    .p_2()
-                    .font_family(t.fonts.mono)
-                    .text_base()
-                    .line_height(px(24.))
-                    .child(e.body.clone()),
+                    .flex()
+                    .flex_col()
+                    .mx_auto()
+                    .w_full()
+                    .max_w(px(680. + gutter * 2.))
+                    .pt(px(if condensed {
+                        8.
+                    } else if roomy {
+                        28.
+                    } else {
+                        19.
+                    }))
+                    .child(
+                        div()
+                            .mx(px(gutter))
+                            .h(px(if condensed { 32. } else { 38. }))
+                            .flex_none()
+                            .text_size(px(if condensed {
+                                23.
+                            } else if roomy {
+                                30.
+                            } else {
+                                26.
+                            }))
+                            .line_height(px(if condensed { 32. } else { 38. }))
+                            .font_weight(FontWeight::BOLD)
+                            .child(e.title.clone()),
+                    )
+                    .child(
+                        div()
+                            .mt(px(if condensed { 8. } else { 17. }))
+                            .mr(px(gutter))
+                            .flex_1()
+                            .min_h_0()
+                            .font_family(t.fonts.mono)
+                            .text_size(px(if roomy { 15. } else { 14. }))
+                            .line_height(px(24.))
+                            .child(e.body.clone()),
+                    ),
+            )
+            .child(
+                t.footer()
+                    .id("status")
+                    .role(Role::Status)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .text_color(if problem.is_some() {
+                                t.warning
+                            } else if saved {
+                                t.good
+                            } else if e.readonly {
+                                t.muted
+                            } else {
+                                t.accent
+                            })
+                            .child(
+                                if saved {
+                                    Icon::Saved
+                                } else if e.readonly {
+                                    Icon::Lock
+                                } else {
+                                    Icon::Edit
+                                }
+                                .draw(if saved {
+                                    t.good
+                                } else {
+                                    t.muted
+                                }),
+                            )
+                            .child(e.status()),
+                    )
+                    .child(div().flex_1())
+                    .when(t.size.width > px(230.), |d| {
+                        d.child(format!(
+                            "Ln {}, Col {}",
+                            body.current_line(),
+                            body.current_column()
+                        ))
+                    })
+                    .when(t.size.width >= px(395.), |d| {
+                        d.child(div().ml_2().child(
+                            if s.selected.as_deref().is_some_and(|x| x.ends_with(".md")) {
+                                "Markdown"
+                            } else {
+                                "Plain text"
+                            },
+                        ))
+                    }),
             )
     }
 
-    pub(super) fn search_results(&self, t: Theme, cx: &Context<Self>) -> impl IntoElement {
-        let search = self.session.search.as_ref().unwrap();
-        let owner = cx.entity();
+    pub(super) fn search_bar(&self, t: Theme, cx: &Context<Self>) -> Div {
+        let s = &self.session;
+        let search = s.search.as_ref().unwrap();
         let mut status = format!("Saved text · {}", search.status);
         if search.errors > 0 {
             status.push_str(&format!(" · {} failed", search.errors));
@@ -351,23 +378,119 @@ impl Browser {
         if search.truncated {
             status.push_str(" · limited");
         }
+        let scope = if s.tree.scope.is_empty() {
+            "All notes"
+        } else {
+            &s.tree.scope
+        };
+        let narrow = t.size.width < px(560.);
+        div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .gap_3()
+            .when(narrow, |d| d.flex_none().px_2().py_1().bg(t.rail))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .flex_1()
+                    .min_w_0()
+                    .when(!narrow, |d| d.max_w(px(250.)))
+                    .bg(t.paper)
+                    .h(px(31.))
+                    .px_2()
+                    .rounded(px(4.))
+                    .border_1()
+                    .border_color(t.rule)
+                    .in_focus(move |d| d.border_color(t.accent))
+                    .child(Icon::Search.draw(t.muted).text_color(t.accent))
+                    .child(div().flex_1().min_w_0().child(search.input.clone())),
+            )
+            .when(!narrow, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .min_w_0()
+                        .text_xs()
+                        .text_color(t.muted)
+                        .child(Icon::Lock.draw(t.muted).size(px(14.)))
+                        .child(div().truncate().child(status)),
+                )
+            })
+            .when(t.size.width > px(760.), |d| {
+                d.child(div().truncate().text_xs().text_color(t.muted).child(
+                    if s.query.is_empty() {
+                        scope.to_string()
+                    } else {
+                        format!("{scope} · {}", s.query)
+                    },
+                ))
+            })
+            .when(narrow, |d| {
+                d.child(self.button("Close", Command::CloseSearch, t, cx))
+            })
+    }
+
+    pub(super) fn search_results(&self, t: Theme, cx: &Context<Self>) -> impl IntoElement {
+        let search = self.session.search.as_ref().unwrap();
+        let owner = cx.entity();
+        let narrow = t.size.width < px(560.);
+        let cell = move |width: f32| {
+            div()
+                .flex_none()
+                .w(relative(width))
+                .px_3()
+                .h_full()
+                .flex()
+                .items_center()
+                .border_r_1()
+                .border_color(t.edge)
+        };
         div()
             .flex_1()
             .min_h_0()
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .px_2()
-                    .bg(t.rail)
-                    .child(div().flex_1().min_w_0().child(search.input.clone()))
-                    .child(self.button("Close", Command::CloseSearch, t, cx)),
-            )
-            .child(div().px_3().py_1().text_color(t.muted).child(status))
+            .when(narrow, |d| {
+                d.child(self.search_bar(t, cx)).child(
+                    div()
+                        .text_xs()
+                        .text_color(t.muted)
+                        .px_3()
+                        .py_1()
+                        .truncate()
+                        .child(format!(
+                            "Saved text · {}{}",
+                            search.status,
+                            if search.errors > 0 {
+                                format!(" · {} failed", search.errors)
+                            } else {
+                                String::new()
+                            }
+                        )),
+                )
+            })
+            .when(!narrow, |d| {
+                d.child(
+                    div()
+                        .h(px(29.))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .bg(t.cap)
+                        .child(cell(0.24).child(t.label("Note")))
+                        .child(cell(0.09).justify_center().child(t.label("Line")))
+                        .child(t.label("Saved text").ml_3()),
+                )
+            })
             .child(
                 t.pane(&self.focus.notes)
+                    .border_color(t.canvas)
                     .flex_1()
                     .id("saved-hits")
                     .role(Role::ListBox)
@@ -384,32 +507,100 @@ impl Browser {
                                     let token = search.generation.clone();
                                     let generation =
                                         token.load(std::sync::atomic::Ordering::SeqCst);
+                                    let chosen = i == search.cursor;
+                                    let tone = if chosen { t.accent } else { t.muted };
+                                    let query = search.query.trim().to_ascii_lowercase();
+                                    let spans = hit
+                                        .snippet
+                                        .to_ascii_lowercase()
+                                        .match_indices(&query)
+                                        .map(|(i, part)| {
+                                            (
+                                                i..i + part.len(),
+                                                HighlightStyle {
+                                                    color: Some(if chosen {
+                                                        t.key_ink
+                                                    } else {
+                                                        t.accent
+                                                    }),
+                                                    background_color: Some(if chosen {
+                                                        t.key
+                                                    } else {
+                                                        t.selected
+                                                    }),
+                                                    font_weight: Some(FontWeight::SEMIBOLD),
+                                                    ..Default::default()
+                                                },
+                                            )
+                                        })
+                                        .collect::<Vec<_>>();
+                                    let snippet =
+                                        StyledText::new(hit.snippet.clone()).with_highlights(spans);
+                                    let name = div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_ellipsis_middle()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(tone)
+                                        .child(hit.id.clone());
+                                    let line = div()
+                                        .text_xs()
+                                        .text_color(tone)
+                                        .font_family(t.fonts.mono)
+                                        .child(if narrow {
+                                            format!("Line {}", hit.line)
+                                        } else {
+                                            hit.line.to_string()
+                                        });
                                     Some(
                                         div()
                                             .id(i)
-                                            .h(px(80.))
+                                            .debug_selector(move || format!("saved-line-{i}"))
+                                            .h(px(if narrow { 64. } else { 32. }))
                                             .w_full()
-                                            .py_1()
-                                            .px_3()
+                                            .flex()
+                                            .items_center()
+                                            .border_b_1()
+                                            .border_color(t.edge)
                                             .cursor_pointer()
                                             .role(Role::ListBoxOption)
-                                            .aria_selected(i == search.cursor)
-                                            .when(i == search.cursor, |d| d.bg(t.selected))
-                                            .hover(move |d| d.bg(t.rail))
+                                            .aria_label(format!(
+                                                "{}, {} line {}: {}",
+                                                hit.title, hit.id, hit.line, hit.snippet
+                                            ))
+                                            .aria_selected(chosen)
+                                            .when(chosen, |d| {
+                                                d.bg(t.selected).aria_active_descendant()
+                                            })
+                                            .hover(move |d| d.bg(t.cap))
+                                            .when(narrow, |d| d.flex_col().justify_center().gap_1())
+                                            .children(if narrow {
+                                                vec![
+                                                    div()
+                                                        .flex()
+                                                        .w_full()
+                                                        .items_center()
+                                                        .px_3()
+                                                        .gap_1()
+                                                        .child(name)
+                                                        .child(line),
+                                                ]
+                                            } else {
+                                                vec![
+                                                    cell(0.24).child(name),
+                                                    cell(0.09).justify_center().child(line),
+                                                ]
+                                            })
                                             .child(
                                                 div()
-                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .w_full()
+                                                    .min_w_0()
+                                                    .px_3()
+                                                    .text_size(px(14.))
                                                     .truncate()
-                                                    .child(hit.title.clone()),
+                                                    .child(snippet),
                                             )
-                                            .child(
-                                                div()
-                                                    .text_color(t.accent)
-                                                    .truncate()
-                                                    .text_ellipsis_middle()
-                                                    .child(format!("{}:{}", hit.id, hit.line)),
-                                            )
-                                            .child(div().truncate().child(hit.snippet.clone()))
                                             .on_click(move |_, _, cx| {
                                                 if token.load(std::sync::atomic::Ordering::SeqCst)
                                                     == generation

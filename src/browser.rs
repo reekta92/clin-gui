@@ -73,6 +73,8 @@ struct Session {
     preview: Option<Arc<Preview>>,
     read_failed: bool,
     menu: Option<usize>,
+    panels: bool,
+    folder_counts: std::collections::HashMap<String, usize>,
     anchor: Option<usize>,
     folders: bool,
     reading: bool,
@@ -328,6 +330,13 @@ impl Browser {
         let s = &mut self.session;
         s.vault = Some(vault);
         s.tree.rebuild(&catalog.folders);
+        let mut counts = std::collections::HashMap::new();
+        for note in &catalog.notes {
+            for (end, _) in note.id.match_indices('/') {
+                *counts.entry(&note.id[..end]).or_default() += 1;
+            }
+        }
+        s.folder_counts = counts.into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
         s.catalog = Arc::new(catalog);
         s.visible.clear();
         s.row = None;

@@ -21,7 +21,6 @@ pub(super) enum Widget {
 }
 
 impl Widget {
-    #[cfg(test)]
     pub const BROWSE: [Self; 3] = [Self::Folders, Self::Notes, Self::Note];
     pub const WORKFLOWS: [Self; 7] = [
         Self::Calendar,
@@ -429,6 +428,23 @@ impl Workspace {
         true
     }
 
+    pub fn float_search(&mut self, viewport: Size<Pixels>) {
+        if self.float(Widget::Notes, viewport) {
+            let item = self.floating.last_mut().unwrap();
+            let vw = f32::from(viewport.width);
+            let vh = f32::from(viewport.height);
+            let w = (vw - 32.).min(835.);
+            let h = (vh * 0.68).min(244.);
+            item.rect = Rect {
+                x: vw - w - 20.,
+                y: (vh - h - 36.).max(6.),
+                w,
+                h,
+            }
+            .clamped(viewport);
+        }
+    }
+
     pub fn unfloat(&mut self, widget: Widget) -> bool {
         let Some(pos) = self.floating.iter().position(|f| f.widget == widget) else {
             return false;
@@ -662,7 +678,6 @@ impl Workspace {
         if !self.contains(widget) {
             return;
         }
-        self.customized = true;
         self.maximized = if self.maximized == Some(widget) {
             None
         } else {
@@ -702,6 +717,46 @@ impl Workspace {
             self.open(Widget::Recovery, false);
         } else {
             self.close(Widget::Recovery, false);
+        }
+    }
+
+    // Only the untouched layout follows the current task. Dragging or resizing takes ownership.
+    pub fn arrange(&mut self, search: bool, viewport: Size<Pixels>, rail: bool) {
+        if self.customized {
+            return;
+        }
+        let Some(Node::Split {
+            id: 1,
+            ratio,
+            second,
+            ..
+        }) = self.root.as_mut()
+        else {
+            return;
+        };
+        *ratio = (204. / f32::from(viewport.width).max(1.)).min(0.35);
+        if let Node::Split {
+            axis,
+            ratio,
+            first,
+            second,
+            ..
+        } = second.as_mut()
+        {
+            if search != (*axis == Axis::Vertical) {
+                std::mem::swap(first, second);
+            }
+            *axis = if search {
+                Axis::Vertical
+            } else {
+                Axis::Horizontal
+            };
+            *ratio = if search {
+                (1. - 235. / f32::from(viewport.height).max(1.)).clamp(0.5, 0.8)
+            } else {
+                (256. / (f32::from(viewport.width) - if rail { 206. } else { 0. }).max(1.))
+                    .min(0.40)
+            };
         }
     }
 

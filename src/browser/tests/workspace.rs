@@ -88,6 +88,47 @@ fn drag(cx: &mut VisualTestContext, from: Point<Pixels>, to: Point<Pixels>) {
 }
 
 #[gpui::test]
+fn search_tiles_below_editor_then_floats_restores_and_docks(cx: &mut TestAppContext) {
+    let (_dir, b, cx) = setup(cx);
+    cx.simulate_keystrokes("ctrl-e ctrl-e");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("ctrl-shift-f");
+    cx.simulate_input("Personal");
+    cx.run_until_parked();
+    let bounds = |cx: &mut VisualTestContext, id: &'static str| cx.debug_bounds(id).unwrap();
+    let draft = bounds(cx, "widget-note");
+    let results = bounds(cx, "widget-notes");
+    assert_eq!(results.left(), draft.left());
+    assert!(results.top() >= draft.bottom());
+    assert!((results.size.height - px(235.)).abs() < px(4.));
+    click(cx, "float-widget-notes");
+    let popup = bounds(cx, "popup-widget-notes");
+    click(cx, "maximize-widget-notes");
+    assert_eq!(
+        bounds(cx, "widget-notes").size,
+        bounds(cx, "workspace").size
+    );
+    click(cx, "maximize-widget-notes");
+    assert_eq!(bounds(cx, "popup-widget-notes"), popup);
+    let handle = bounds(cx, "titlebar-widget-notes");
+    let note = bounds(cx, "widget-note");
+    drag(
+        cx,
+        handle.center(),
+        point(note.right() - px(20.), note.center().y),
+    );
+    assert!(cx.debug_bounds("popup-widget-notes").is_none());
+    assert!(bounds(cx, "widget-notes").left() >= bounds(cx, "widget-note").right());
+    b.read_with(cx, |b, _| {
+        assert_eq!(
+            b.session.search.as_ref().unwrap().query.as_str(),
+            "Personal"
+        );
+        assert!(b.session.edit.is_some());
+    });
+}
+
+#[gpui::test]
 fn solo_widget_fills_workspace_then_pair_splits_half_and_resizes(cx: &mut TestAppContext) {
     let (_dir, _b, cx) = setup(cx);
     click(cx, "close-widget-folders");
@@ -97,10 +138,9 @@ fn solo_widget_fills_workspace_then_pair_splits_half_and_resizes(cx: &mut TestAp
     let notes = cx.debug_bounds("widget-notes").unwrap();
     assert!(cx.debug_bounds("widget-folders").is_none());
     assert!(cx.debug_bounds("widget-note").is_none());
-    // Workspace has 6px padding on each side (p_1p5).
-    assert!((f32::from(ws.size.width) - f32::from(notes.size.width) - 12.).abs() < 2.);
-    assert!((f32::from(ws.size.height) - f32::from(notes.size.height) - 12.).abs() < 2.);
+    assert_eq!(ws.size, notes.size);
 
+    click(cx, "panels");
     click(cx, "dock-widget-note");
 
     let notes = cx.debug_bounds("widget-notes").unwrap();
@@ -166,6 +206,7 @@ fn closing_note_widget_while_editing_saves_or_blocks_on_conflict(cx: &mut TestAp
             .ends_with("saved Personal")
     );
 
+    click(cx, "panels");
     click(cx, "dock-widget-note");
     cx.simulate_keystrokes("ctrl-e");
     cx.run_until_parked();
@@ -189,7 +230,7 @@ fn titlebar_button_floats_moves_resizes_raises_and_docks_popup(cx: &mut TestAppC
     let ws = cx.debug_bounds("workspace").unwrap();
     let notes = cx.debug_bounds("widget-notes").unwrap();
     let popup = cx.debug_bounds("popup-widget-note").unwrap();
-    assert!((f32::from(ws.size.width) - f32::from(notes.size.width) - 12.).abs() < 2.);
+    assert_eq!(ws.size, notes.size);
     assert!(popup.size.width < ws.size.width);
 
     // Dragging the floating titlebar moves the popup freely.

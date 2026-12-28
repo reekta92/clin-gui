@@ -3,6 +3,7 @@ mod editor;
 mod filter;
 mod navigation;
 mod preview;
+mod signal;
 mod vault;
 
 use clap::Parser;

@@ -622,7 +622,7 @@ impl Element for TextElement {
                         point(bounds.left() + cursor_pos, bounds.top()),
                         size(px(2.), bounds.bottom() - bounds.top()),
                     ),
-                    style.color,
+                    crate::signal::Colors::new(window).accent,
                 )),
             )
         } else {
@@ -638,7 +638,7 @@ impl Element for TextElement {
                             bounds.bottom(),
                         ),
                     ),
-                    rgba(0x4488bb60),
+                    crate::signal::Colors::new(window).accent.opacity(0.28),
                 )),
                 None,
             )
