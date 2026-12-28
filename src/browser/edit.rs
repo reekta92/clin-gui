@@ -378,7 +378,7 @@ impl Browser {
             )
         });
         if let Some(line) = line {
-            body.update(cx, |f, cx| f.jump(line, cx));
+            body.update(cx, |f, cx| f.jump(line, None, cx));
         }
         let subscriptions = [&title, &body]
             .into_iter()

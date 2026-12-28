@@ -1,6 +1,23 @@
 use super::Field;
 use gpui::{Bounds, ClipboardItem, EntityInputHandler, TestAppContext, prelude::*, px, size};
 
+#[test]
+fn literal_highlights_use_original_grapheme_boundaries() {
+    let source = "İ CAFÉ café e\u{301}";
+    let hits = |q| {
+        super::match_ranges(source, q)
+            .into_iter()
+            .map(|r| &source[r])
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(hits(" Café "), ["CAFÉ", "café"]);
+    assert_eq!(hits("i"), ["İ"]);
+    assert_eq!(hits("e"), ["e\u{301}"]);
+    assert!(hits(" ").is_empty());
+    let pair = "🇫🇷🇫🇷";
+    assert_eq!(super::match_ranges(pair, "🇫"), vec![0..8, 8..16]);
+}
+
 #[gpui::test]
 fn wrapped_body_maps_platform_ranges_and_keeps_context_at_eof(cx: &mut TestAppContext) {
     let text = format!("🦀{}\n", "word ".repeat(120));

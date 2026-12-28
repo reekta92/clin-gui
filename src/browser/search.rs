@@ -124,7 +124,8 @@ impl Browser {
                 .filter_map(|(i, l)| matcher.matches(l.trim()).then_some(i + 1))
                 .collect();
             if jump && let Some(&line) = f.lines.first() {
-                e.body.update(cx, |field, cx| field.jump(line, cx));
+                e.body
+                    .update(cx, |field, cx| field.jump(line, Some(&f.query), cx));
             }
         }
         cx.notify();
@@ -142,8 +143,9 @@ impl Browser {
             } else {
                 f.cursor + 1
             } % count;
-            e.body
-                .update(cx, |field, cx| field.jump(f.lines[f.cursor], cx));
+            e.body.update(cx, |field, cx| {
+                field.jump(f.lines[f.cursor], Some(&f.query), cx)
+            });
         }
         cx.notify();
     }

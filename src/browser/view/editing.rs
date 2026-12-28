@@ -503,31 +503,20 @@ impl Browser {
                                         token.load(std::sync::atomic::Ordering::SeqCst);
                                     let chosen = i == search.cursor;
                                     let tone = if chosen { t.accent } else { t.muted };
-                                    let query = search.query.trim().to_ascii_lowercase();
-                                    let spans = hit
-                                        .snippet
-                                        .to_ascii_lowercase()
-                                        .match_indices(&query)
-                                        .map(|(i, part)| {
-                                            (
-                                                i..i + part.len(),
-                                                HighlightStyle {
-                                                    color: Some(if chosen {
-                                                        t.key_ink
-                                                    } else {
-                                                        t.accent
-                                                    }),
-                                                    background_color: Some(if chosen {
-                                                        t.key
-                                                    } else {
-                                                        t.selected
-                                                    }),
-                                                    font_weight: Some(FontWeight::SEMIBOLD),
-                                                    ..Default::default()
-                                                },
-                                            )
-                                        })
-                                        .collect::<Vec<_>>();
+                                    let highlight = HighlightStyle {
+                                        color: Some(if chosen { t.key_ink } else { t.accent }),
+                                        background_color: Some(if chosen {
+                                            t.key
+                                        } else {
+                                            t.selected
+                                        }),
+                                        font_weight: Some(FontWeight::SEMIBOLD),
+                                        ..Default::default()
+                                    };
+                                    let spans =
+                                        crate::editor::match_ranges(&hit.snippet, &search.query)
+                                            .into_iter()
+                                            .map(|range| (range, highlight));
                                     let snippet =
                                         StyledText::new(hit.snippet.clone()).with_highlights(spans);
                                     let name = div()

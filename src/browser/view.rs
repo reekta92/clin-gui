@@ -887,7 +887,7 @@ impl Browser {
                     .when(self.input.focus_handle(cx).is_focused(w), |d| {
                         d.border_color(t.accent)
                     })
-                    .child(Icon::Search.draw(t.muted).text_color(t.accent))
+                    .child(Icon::Search.draw(t.accent))
                     .child(div().min_w_0().flex_1().child(self.input.clone())),
             )
             .child(
@@ -1457,12 +1457,7 @@ impl Render for Browser {
                                 .items_center()
                                 .gap_3()
                                 .px_4()
-                                .child(
-                                    Icon::Folderopen
-                                        .draw(t.muted)
-                                        .size(px(38.))
-                                        .text_color(t.accent),
-                                )
+                                .child(Icon::Folderopen.draw(t.accent).size(px(38.)))
                                 .child(
                                     div()
                                         .text_size(px(22.))

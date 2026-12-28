@@ -20,6 +20,43 @@ pub struct Field {
 #[cfg(test)]
 mod tests;
 
+/// Match clin-core's literal search, but paint and select ranges in the original UTF-8.
+pub(crate) fn match_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
+    use unicode_segmentation::UnicodeSegmentation;
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return Vec::new();
+    }
+    let lower = text.to_lowercase();
+    let matches = lower.match_indices(&query);
+    if text.is_ascii() {
+        return matches.map(|(i, part)| i..i + part.len()).collect();
+    }
+    // A lowercase letter can change length (İ → i + combining dot).
+    let mut source = Vec::with_capacity(lower.len());
+    for (i, glyph) in text.grapheme_indices(true) {
+        let bytes = glyph
+            .chars()
+            .flat_map(char::to_lowercase)
+            .map(char::len_utf8)
+            .sum();
+        source.extend(std::iter::repeat_n(i..i + glyph.len(), bytes));
+    }
+    let mut ranges: Vec<Range<usize>> = Vec::new();
+    for (i, part) in matches {
+        let start = source[i].start;
+        let end = source[i + part.len() - 1].end;
+        if let Some(last) = ranges.last_mut()
+            && last.end > start
+        {
+            last.end = end;
+        } else {
+            ranges.push(start..end);
+        }
+    }
+    ranges
+}
+
 impl Focusable for Field {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
@@ -57,7 +94,7 @@ impl Field {
         before.rsplit('\n').next().unwrap().graphemes(true).count() + 1
     }
 
-    pub fn jump(&mut self, line: usize, cx: &mut Context<Self>) {
+    pub fn jump(&mut self, line: usize, query: Option<&str>, cx: &mut Context<Self>) {
         if self.buffer.composing() {
             return;
         }
@@ -76,8 +113,11 @@ impl Field {
                 .unwrap_or("")
                 .trim_end_matches('\r')
                 .len();
-        self.buffer.select(start, false);
-        self.buffer.select(end, true);
+        let range = query
+            .and_then(|q| match_ranges(&text[start..end], q).into_iter().next())
+            .map_or(start..end, |r| start + r.start..start + r.end);
+        self.buffer.select(range.start, false);
+        self.buffer.select(range.end, true);
         self.reveal = true;
         cx.notify();
     }

@@ -749,9 +749,8 @@ impl Browser {
                     .on_click(cx.listener(|b, _, w, cx| b.command(&Command::Open, w, cx)))
                     .child(
                         Icon::Logo
-                            .draw(t.muted)
-                            .size(px(if small { 21. } else { 25. }))
-                            .text_color(t.accent),
+                            .draw(t.accent)
+                            .size(px(if small { 21. } else { 25. })),
                     )
                     .child(div().truncate().child(name))
                     .when(!small, |d| d.child(Icon::Down.draw(t.muted).size(px(13.)))),
@@ -1128,11 +1127,7 @@ impl Browser {
                             .on_click(cx.listener(move |b, _, w, cx| {
                                 b.toggle_float(widget, w, cx);
                             }))
-                            .child(
-                                if floating { Icon::Dock } else { Icon::Float }
-                                    .draw(t.muted)
-                                    .text_color(t.muted),
-                            )
+                            .child(if floating { Icon::Dock } else { Icon::Float }.draw(t.muted))
                             .when(inline_search, |d| {
                                 d.child(if floating { "Dock" } else { "Float" })
                             }),
@@ -1163,9 +1158,7 @@ impl Browser {
                                     cx.notify();
                                 }))
                                 .child(
-                                    if maximized { Icon::Restore } else { Icon::Max }
-                                        .draw(t.muted)
-                                        .text_color(t.muted),
+                                    if maximized { Icon::Restore } else { Icon::Max }.draw(t.muted),
                                 ),
                         )
                     })
