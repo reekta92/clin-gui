@@ -1,0 +1,956 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clin · Signal mockups</title>
+<style>
+* { box-sizing:border-box; min-width:0; min-height:0 }
+body { margin:0; background:#303336; color:#f1f3f5; font:14px/1.45 "Adwaita Sans","Noto Sans",system-ui,sans-serif; font-variant-numeric:tabular-nums }
+#review,#caption { max-width:1232px; padding:12px 16px; margin:auto; display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:13px }
+#caption { justify-content:space-between; color:#d5d9dd }
+#review strong { margin-right:auto; font-size:15px; letter-spacing:-.02em }
+#review select,#review button { font:inherit; font-weight:550; color:#f1f3f5; border:1px solid #676d71; border-radius:5px; height:32px; background:#26292c; padding:0 10px; cursor:pointer }
+#review button { font-size:19px; padding:0 9px }
+#review select:hover,#review button:hover { background:#414549 }
+#review :focus-visible { outline:2px solid #ffbf48 }
+#screen { margin:auto; box-shadow:0 8px 26px #0e131752 }
+#app {
+  transform-origin:top left; container:window / size; overflow:hidden; position:relative;
+  --mono:"Adwaita Mono","Noto Sans Mono",monospace;
+  --narrow:"Nimbus Sans Narrow","Liberation Sans Narrow","Adwaita Sans",sans-serif;
+  --base:#101113; --paper:#17191b; --rail:#1c1e20; --panel:#212326; --cap:#25282a;
+  --ink:#f2f2ef; --body:#e1e3e1; --dim:#adb4ba; --edge:#383c3e; --rule:#585e64;
+  --accent:#fec04c; --selected:#392f1e; --mark:#503d19; --quote:#f0d7a2; --good:#a8ddbf;
+  --alert:#ff9990; --danger:#452527; --dot:#40464b; --shadow:#03050770;
+  --key:#ffbf48; --dark:#1d180e;
+  color-scheme:dark; color:var(--ink); background:var(--base);
+}
+#app.light {
+  color-scheme:light; --base:#f3f4f5; --paper:#fff; --rail:#f1f2f3; --panel:#eaedef; --cap:#e4e6e8;
+  --ink:#17191b; --body:#292d31; --dim:#525960; --edge:#d1d6da; --rule:#8c9298;
+  --accent:#874a00; --selected:#ffedc9; --mark:#ffe4a8; --quote:#754818; --good:#18613c;
+  --alert:#982624; --danger:#ffe4df; --dot:#cdd3d8; --shadow:#26334830;
+}
+#app * { scrollbar-width:thin; scrollbar-color:var(--rule) transparent; caret-color:var(--accent) }
+#app :focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
+::selection { color:var(--dark); background:var(--key) }
+.row,.bar,.rail,.btn,.head,footer,.field,.stack,.split,.wrap,.tools,.hint { display:flex; align-items:center; gap:8px }
+.stack { flex-direction:column; align-items:stretch; gap:0 }
+.split { align-items:stretch; gap:0 }
+.flex { flex:1 }
+.wrap { flex-wrap:wrap }
+.scroll { overflow:auto }
+.clamp { white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+.fill { height:100% }
+.dim,small,kbd { color:var(--dim) }
+small,kbd { font:12px/1.4 "Adwaita Sans","Noto Sans",system-ui,sans-serif }
+.good { color:var(--good) }
+.amber { color:var(--accent) }
+.alert { color:var(--alert) }
+hr { border:none; border-top:1px solid var(--edge); margin:12px 0 }
+h1,h2,h3,p { margin:0 }
+h1 { font-size:30px; line-height:1.2; letter-spacing:-.03em; font-weight:680; margin-bottom:20px }
+h2 { font-size:21px; line-height:1.25; letter-spacing:-.02em; margin:0 0 12px }
+h3 { font-size:16px; line-height:1.35; margin:0 0 7px }
+p { color:var(--body); margin:0 0 14px; text-wrap:pretty }
+b,strong { font-weight:630 }
+mark { background:var(--mark); color:var(--accent); font-weight:580 }
+code,pre,.mono { font:13px/1.65 var(--mono) }
+pre { white-space:pre-wrap; overflow-wrap:anywhere; color:var(--body); margin:0 }
+.icon { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; flex:none }
+.logo { width:25px; height:25px; color:var(--accent) }
+.grip { color:var(--dim) }
+.btn { min-height:29px; padding:0 10px; font-size:13px; font-weight:560; border-radius:4px; white-space:nowrap; justify-content:center; gap:6px; flex:none }
+a { color:inherit; text-decoration:none }
+a:hover { background-color:var(--cap); color:var(--accent) }
+a:active { background-color:var(--selected) }
+.primary,.on mark { color:var(--dark); background:var(--key); font-weight:650 }
+.primary { padding:0 15px }
+a.primary:hover { color:var(--dark); background:#ffd379 }
+.sep { height:18px; width:1px; background:var(--edge); margin:0 6px; flex:none }
+.tools { gap:0; color:var(--dim) }
+.tools .btn { padding:0 6px; font-size:12px }
+.tools .icon { width:15px }
+.bar { height:48px; background:var(--base); border-bottom:1px solid var(--edge); padding:0 17px; color:var(--body); gap:10px; flex-shrink:0 }
+.bar .vault { width:172px; justify-content:flex-start; padding:0; gap:10px; font-size:15px; color:var(--ink); font-weight:650 }
+.bar .active { color:var(--accent); height:100%; box-shadow:inset 0 -2px var(--accent); border-radius:0 }
+kbd { border:1px solid var(--edge); padding:1px 5px; border-radius:3px; margin-left:5px }
+.head { background:var(--rail); min-height:43px; padding:0 12px; font-size:13px; border-bottom:1px solid var(--edge); flex:none; gap:6px }
+.label,th { font:700 15px/1.1 var(--narrow); text-transform:uppercase; letter-spacing:.055em }
+.rail { width:206px; position:relative; flex-direction:column; align-items:stretch; background:var(--rail); overflow:auto; gap:0; border-right:1px solid var(--edge); flex:none }
+.rail .head { padding:0 8px }
+.group { padding:10px 9px; flex:none }
+.group+.group { padding-top:12px; margin-top:5px; border-top:1px solid var(--edge) }
+.group.end { margin-top:auto }
+.group .btn { justify-content:flex-start; padding:0 12px; min-height:33px; gap:11px; color:var(--body) }
+.group.tree .btn { min-height:31px; font-weight:450; gap:7px }
+.tree .right,.vault .down { width:13px; color:var(--dim) }
+.tree .btn:first-child { padding-left:32px }
+.group .btn small { margin-left:auto }
+.on,.group .btn.on { background:var(--selected); color:var(--accent); font-weight:620 }
+.on small { color:inherit }
+.rail::after,.divider::before { content:""; position:absolute; right:0; top:48%; width:3px; height:38px; border-radius:2px; background:var(--rule) }
+.surface { background:var(--paper); position:relative; overflow:hidden; container:panel / inline-size }
+footer { min-height:33px; padding:0 20px; font-size:12px; gap:16px; color:var(--dim); border-top:1px solid var(--edge); background:var(--rail); flex:none }
+footer .row { font-size:13px; gap:6px; font-weight:530 }
+.hint { color:var(--dim); font-size:12px }
+.hint .icon { width:14px }
+.pad { padding:20px }
+.panel { background:var(--rail); border-left:1px solid var(--edge); width:265px; flex:none }
+.menu { width:258px; flex:none; background:var(--rail); border-right:1px solid var(--edge) }
+.menu .head { padding:0 9px }
+.list:not(.icon) { display:block; padding:12px 16px; border-bottom:1px solid var(--edge); overflow-wrap:anywhere }
+.list small { margin-top:3px; display:block; font-weight:440 }
+.list.on small { color:var(--body) }
+.field { background:var(--paper); font-size:14px; border:1px solid var(--rule); border-radius:4px; padding:6px 10px; min-height:31px; color:var(--ink) }
+.field .search { color:var(--accent) }
+.field input { flex:1; color:inherit; background:none; outline:none; border:0; padding:0; font:inherit }
+.field:focus-within { outline:2px solid var(--accent); outline-offset:1px }
+#app .field input:focus-visible { outline:0 }
+.inset { padding:12px 14px }
+.strip { padding:9px 16px; border-bottom:1px solid var(--edge); background:var(--rail); flex:none }
+.notice { padding:12px 16px; background:var(--selected); color:var(--accent); font-size:13px }
+.problem { background:var(--danger); color:var(--alert) }
+.empty { display:grid; place-items:center; height:100%; padding:16px; text-align:center; overflow:auto }
+.empty>div { max-width:400px }
+.empty>div>.icon { width:38px; height:38px; color:var(--accent); margin:0 0 16px }
+.empty .wrap { justify-content:center }
+.page { width:min(680px,100% - 88px); margin:auto; padding:29px 0 35px }
+.prose { font-size:16px; line-height:1.62 }
+.prose h2 { margin:24px 0 10px }
+.prose blockquote { margin:17px 0; padding:10px 18px; color:var(--quote); border-left:2px solid var(--accent); font-style:italic }
+.source { font:15px/24px var(--mono); color:var(--body); letter-spacing:-.012em }
+.line:not(.icon) { position:relative; min-height:24px }
+.line::before { content:attr(data-line); color:var(--dim); position:absolute; right:calc(100% + 22px); font-size:12px }
+.line.quote { color:var(--quote); font-style:italic }
+.line.quote::before { color:var(--accent) }
+.caret { height:1.15em; border-left:2px solid var(--accent); display:inline-block; vertical-align:-.18em }
+.work { position:relative; overflow:hidden; display:flex; flex-direction:column; background:var(--paper) }
+.results { position:relative; background:var(--base); height:235px; border-top:1px solid var(--rule); flex:none; container:results / inline-size }
+.divider { position:absolute; inset:0 0 auto; height:7px; cursor:row-resize; touch-action:none; z-index:2 }
+.divider::before { top:0; right:calc(50% - 17px); width:34px; height:3px }
+.reverse:not(.sideways) .divider,.reverse:not(.sideways) .divider::before { top:auto; bottom:0 }
+.sideways .divider { inset:0 auto 0 0; width:7px; height:auto; cursor:col-resize }
+.sideways .divider::before { left:0; top:calc(50% - 17px); width:3px; height:34px }
+.sideways.reverse .divider,.sideways.reverse .divider::before { left:auto; right:0 }
+.results .head { padding:0 13px; height:48px; background:var(--base); gap:9px; border:0; cursor:grab; touch-action:none }
+.results .field { width:249px; height:30px; margin:0 8px 0 33px; padding:0 9px }
+.results.full .head { cursor:default; touch-action:auto }
+.results.floating { position:absolute; right:22px; bottom:38px; width:min(835px,95%); max-width:100%; height:244px; max-height:90%; min-width:260px; min-height:170px; border:1px solid var(--rule); border-radius:9px; box-shadow:0 12px 32px var(--shadow); overflow:hidden; resize:both; background:var(--rail); z-index:2 }
+.floating .head { height:43px; background:var(--rail) }
+.results.full { flex:1; height:100% }
+.sideways { flex-direction:row }
+.sideways .results { width:38%; height:100%; border-left:1px solid var(--rule); border-top:none }
+.reverse { flex-direction:column-reverse }
+.sideways.reverse { flex-direction:row-reverse }
+#drop { position:absolute; inset:3px; display:grid; place-items:center; background:color-mix(in srgb,var(--key) 13%,transparent); border:2px solid var(--accent); pointer-events:none; z-index:3; border-radius:6px }
+#drop.right { left:50% }
+#drop.left { right:50% }
+#drop.bottom { top:50% }
+#drop.top { bottom:50% }
+#drop span { background:var(--key); color:var(--dark); padding:7px 12px; font-weight:650; border-radius:4px }
+table { width:100%; font-size:13px; border-collapse:separate; border-spacing:0; text-align:left }
+td,th { padding:8px 14px; border:solid var(--edge); border-width:0 1px 1px 0 }
+th { position:sticky; top:0; z-index:1; background:var(--cap); color:var(--body); font-size:13px }
+.hits td,.hits th { padding:0 19px; height:32px }
+.hits th { height:29px }
+.hits td:first-child { width:24%; font-weight:560; color:var(--dim) }
+.hits td:nth-child(2) { width:7%; text-align:center; font:12px var(--mono); color:var(--dim) }
+.hits .on td:not(:last-child) { color:var(--accent) }
+.hits td:last-child { font-size:14px; font-weight:410; color:var(--ink) }
+tbody tr:has(a):hover { background:var(--cap) }
+td a { display:block }
+@container results (max-width:760px) {
+  .results .hint { display:none }
+  .results .field { margin:0 2px; width:180px }
+  .hits td,.hits th { padding:6px 9px }
+}
+@container results (max-width:560px) {
+  .results .head { flex-wrap:wrap; height:auto; padding:7px 10px; gap:4px }
+  .results .field { order:4; width:100% }
+  .hits,.hits tbody { display:block; width:100% }
+  .hits thead { display:none }
+  .hits tr { display:grid; grid-template-columns:1fr auto; border-bottom:1px solid var(--edge); padding:9px 14px; gap:4px }
+  .hits td:nth-child(n) { width:auto; border:0; padding:0; height:auto }
+  .hits td:last-child { grid-column:1/-1 }
+  .hits td:nth-child(2)::before { content:"Line " }
+}
+
+.shade { position:absolute; inset:0; z-index:6; background:#080a0d80; display:grid; place-items:center; padding:16px }
+.dialog { width:min(555px,100%); background:var(--panel); border:1px solid var(--rule); border-radius:9px; box-shadow:0 12px 40px var(--shadow); overflow:auto; max-height:100% }
+.dialog .field { font-size:16px; height:40px }
+.dialog .choice { justify-content:flex-start; min-height:40px }
+.dialog .choice kbd { margin-left:auto }
+.dialog .choice:nth-child(1 of :not([hidden])) { background:var(--selected); color:var(--accent) }
+.dialog footer { gap:8px; padding:10px 15px }
+.dialog .stack { padding:0 8px 8px }
+.shelf { align-self:start; justify-self:end; margin:34px 92px 0 0; width:270px; max-height:calc(100% - 34px) }
+.form { width:min(620px,100% - 44px); padding:32px 0; margin:auto }
+.form .property { margin-bottom:15px; display:block; font-size:13px }
+.form .field { background:var(--base); margin-top:5px }
+.setting { padding:14px 0; border-bottom:1px solid var(--edge); justify-content:space-between }
+.setting select { font:inherit; width:175px; color:var(--ink); background:var(--rail); padding:6px; border:1px solid var(--rule); border-radius:4px }
+.form h3 { margin-top:26px }
+.compare>div { flex:1; overflow:auto }
+.compare>div+div { border-left:1px solid var(--edge) }
+.compare pre { padding:18px }
+.compare mark { display:block; padding:7px; margin:8px -7px }
+.month { display:grid; grid-template:29px repeat(6,minmax(62px,1fr)) / repeat(7,1fr); height:100% }
+.month>* { padding:8px; border:solid var(--edge); border-width:0 1px 1px 0; overflow:hidden; font-size:13px }
+.month .label { background:var(--cap); color:var(--body); text-align:center }
+.month .date { display:grid; width:23px; height:23px; place-items:center; margin-bottom:6px }
+.month .on { outline:1px solid var(--accent); outline-offset:-1px }
+.month .on .date { color:var(--dark); background:var(--key); border-radius:3px }
+.month small { color:var(--accent); display:block; font-size:12px; line-height:1.35 }
+.event { padding:13px 15px; border-bottom:1px solid var(--edge) }
+.event .mono { font-size:12px }
+.stage { display:grid; place-items:center; background:var(--base); overflow:hidden; position:relative }
+.stage svg.art { width:100%; height:100%; position:absolute }
+.art text { fill:var(--body); font:14px "Adwaita Sans",system-ui,sans-serif }
+.art text.hot { fill:var(--accent); font-weight:650 }
+.art text.meta { fill:var(--dim); font:12px var(--mono) }
+.art .stroke { stroke:var(--dim); fill:none; stroke-linecap:round; stroke-linejoin:round }
+.art .warm { stroke:var(--accent) }
+.swatch { display:inline-block; width:17px; height:17px; border:2px solid var(--paper); border-radius:50% }
+.narrow { display:none }
+@container panel (max-width:760px) {
+  .optional { display:none }
+  .narrow { display:flex }
+  .page { width:calc(100% - 72px); padding-top:21px }
+  .source { font-size:14px; line-height:23px }
+  .line::before { right:calc(100% + 13px) }
+  .page h1 { font-size:26px; margin-bottom:15px }
+  .strip { padding:6px 9px; gap:4px }
+  .head { padding:0 8px; gap:3px }
+  .head .btn { padding:0 7px }
+  .head .tools .btn { padding:0 5px }
+  .month { grid-template-rows:28px repeat(6,minmax(31px,1fr)) }
+  .month>* { padding:3px; text-align:center; position:relative }
+  .month .date { margin:0 auto }
+  .month small { position:absolute; right:6px; top:7px; background:var(--accent); width:4px; height:4px; border-radius:50%; font-size:0 }
+  .form { padding:16px 0 }
+  .form.scroll { padding-top:0 }
+  .setting { padding:9px 0 }
+  .pad { padding:14px }
+  .panel,.menu { width:100%; border:0 }
+  .compare { flex-direction:column; overflow:auto }
+  .compare>div { flex:none; width:100% }
+  .compare>div+div { border:0 }
+}
+@container panel (max-width:500px) {
+  .head .sep,.head .grip,.extra { display:none }
+  .head { min-height:38px }
+  .strip .btn { padding:0 5px }
+  footer { padding:0 12px; min-height:29px }
+}
+@container window (max-width:1019px) {
+  .rail,.bar kbd { display:none }
+  .bar .vault { width:auto }
+  .bar { padding:0 10px; gap:4px }
+}
+@container window (max-width:759px) {
+  .bar { height:40px }
+  .bar .btn { padding:0 7px }
+  .bar .sep,.bar .wide,.bar .vault .down { display:none }
+  .bar .vault { gap:6px }
+  .bar .vault .logo { width:21px }
+  .shelf { margin:25px 0 0; max-height:calc(100% - 25px) }
+  .shade { padding:8px }
+  .results.floating { bottom:7px; right:10px; height:205px; max-height:80% }
+  .results.floating .head { height:auto }
+  .split>.panel { width:100% }
+  .art text { font-size:19px }
+  .art text.meta { font-size:15px }
+  .zoom { display:none }
+  .dialog .choice { min-height:33px }
+}
+[hidden] { display:none!important }
+</style>
+<body>
+<div id="review">
+  <strong>Clin · Signal mockups</strong>
+  <button id="prev" aria-label="Previous mockup">‹</button>
+  <select id="scene" aria-label="Mockup"></select>
+  <button id="next" aria-label="Next mockup">›</button>
+  <select id="size" aria-label="Window size">
+    <option value="1200">1200 × 780</option><option value="936">936 × 680</option><option value="480">480 × 360</option>
+  </select>
+  <select id="theme" aria-label="Appearance"><option value="dark">Dark</option><option value="light">Light</option></select>
+</div>
+<div id="screen"><div id="app"></div></div>
+<div id="caption"><span id="detail" aria-live="polite"></span><span>Sample vault · No files are read or written</span></div>
+<script>
+const app = document.querySelector('#app')
+const screenBox = document.querySelector('#screen')
+const scene = document.querySelector('#scene')
+const size = document.querySelector('#size')
+const theme = document.querySelector('#theme')
+const scenarios = {
+  'Writing': {
+    writing: ['Editor with references', 'Drag the Search grip onto the editor, or choose Float. Double-click the divider to reset it.'],
+    floating: ['Floating search', 'Drag the search header, resize the lower corner or choose Dock.'],
+    dock: ['Dock preview', 'Drop at an edge to split. Drop a tiled panel in the center to swap.'],
+    right: ['Side-by-side tiles', 'The same results use stacked lines in a narrow pane.'],
+    focus: ['Maximized editor', 'Restore the previous layout from the editor header.'],
+    find: ['Find in draft', 'Find searches the working text, including unsaved edits.'],
+    search: ['Search saved text', 'Select a line to inspect its saved source. Draft text is excluded.'],
+    result: ['Read-only source', 'Opening a result goes through the normal save and conflict checks.']
+  },
+  'Vault': {
+    welcome: ['Open a vault', 'Browse an existing folder without initializing it.'],
+    reader: ['Notes and reader', 'Choose Headings to jump in the document or Edit to see first-edit consent.'],
+    notes: ['Filtered note list', 'Filter by title or path within the current folder.'],
+    outline: ['Headings', 'The outline belongs to the reader, independent of the folder list.'],
+    consent: ['First edit', 'Consent applies to this vault only.'],
+    commands: ['Commands', 'Filter available actions by name and press Enter to choose the first match.'],
+    panels: ['Panels and layout', 'Use Panels to reopen a tool, change the tile arrangement or reset it.'],
+    empty: ['Empty workspace', 'Closing panels does not close the vault.']
+  },
+  'Planning': {
+    calendar: ['Month', 'Select June 18 to review the recording session and linked notes.'],
+    agenda: ['30-day agenda', 'Agenda shares its column rhythm with Search.'],
+    event: ['Event and links', 'Follow the linked note or return to June 18 in the calendar.'],
+    schedule: ['Schedule note', 'Save the event first, then link it to the active Markdown note.'],
+    retry: ['Partial success', 'Retry only the failed link, never create a duplicate event.'],
+    templates: ['New note from template', 'Check the destination, timestamp and generated source before creation.']
+  },
+  'Visual tools': {
+    files: ['File picker', 'Open a visual document in the selected folder or widen the scope.'],
+    bases: ['Bases', 'Choose a saved view and inspect a Markdown row.'],
+    property: ['Edit property', 'Apply changes one note property, not the Base definition.'],
+    graph: ['Graph', 'Inspect incoming and outgoing saved links. Navigation never edits notes.'],
+    canvas: ['Canvas', 'A board of note references and text. Save explicitly before leaving.'],
+    draw: ['Draw', 'The selected color applies to new marks. Drawings require explicit saves.'],
+    inspector: ['Items and details', 'At small widths switch between the workspace and the inspector.'],
+    unsaved: ['Leave a board', 'Unsaved boards and drawings have no crash recovery.']
+  },
+  'Safety and preferences': {
+    conflict: ['Editor conflict', 'Compare both sources. Autosave stays paused while revisions differ.'],
+    recovery: ['Recover a draft', 'Only a matching revision can be replaced. Discard requires confirmation.'],
+    changed: ['Recovery blocked', 'Copy a changed draft or leave it in place. Do not overwrite the disk copy.'],
+    discard: ['Discard confirmation', 'Deleting a recovery record never deletes the saved note.'],
+    settings: ['Settings', 'The profile is shared with terminal Clin. Apply writes only reviewed changes.']
+  }
+}
+const scenes = Object.assign({}, ...Object.values(scenarios))
+for (const [label, group] of Object.entries(scenarios)) {
+  const section = document.createElement('optgroup')
+  section.label = label
+  for (const [id, [name]] of Object.entries(group)) section.append(new Option(name,id))
+  scene.append(section)
+}
+
+const paths = {
+  filter: '<path d="M3 5h18m-15 7h12m-9 7h6"/>',
+  logo: '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M12 1 22 6v4l-10-5-7 3.5v7L12 19l10-5v4l-10 5-11-5.5v-11Zm0 7 6.5 3.3v1.4L12 16l-4-2v-4Z"/>',
+  folder: '<path d="M2.5 6q0-2 2-2H10l2 2.5h7.5q2 0 2 2V18q0 2-2 2h-15q-2 0-2-2Z"/><path d="M3 9h18"/>',
+  folders: '<path d="M5 5q0-1.5 1.5-1.5H12L14 6h6q1.5 0 1.5 1.5V15q0 1.5-1.5 1.5H6.5Q5 16.5 5 15ZM2 9v9q0 2 2 2h13"/>',
+  note: '<path d="M5 4q0-2 2-2h7l5 5v13q0 2-2 2H7q-2 0-2-2Z M14 2v6h5M9 12h6m-6 4h5"/>',
+  pencil: '<path d="m4 15 12-12q1-1 2 0l3 3q1 1 0 2L9 20l-6 1ZM14 5l5 5"/>',
+  search: '<circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>',
+  cmd: '<path d="M9 9H6a3 3 0 1 1 3-3v12a3 3 0 1 1-3-3h12a3 3 0 1 1-3 3V6a3 3 0 1 1 3 3Z"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  right: '<path d="m9 6 6 6-6 6"/>',
+  edit: '<path d="M11 4H5q-2 0-2 2v13q0 2 2 2h13q2 0 2-2v-6"/><path d="m9 12 10-10 3 3-10 10-4 1Z"/>',
+  check: '<path d="m4 12 5 5L20 6"/>',
+  saved: '<circle cx="12" cy="12" r="9"/><path d="m8 12 2.8 2.8L16 9"/>',
+  grip: '<path stroke-width="3" d="M9 5h.1M15 5h.1M9 12h.1m5.9 0h.1M9 19h.1m5.9 0h.1"/>',
+  float: '<rect x="8" y="3" width="13" height="13" rx="2"/><path d="M4 8H3v11q0 2 2 2h11v-1"/>',
+  dock: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M10 4v16"/>',
+  max: '<path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/>',
+  restore: '<path d="M10 4v6H4m10-6v6h6m-6 10v-6h6M10 20v-6H4"/>',
+  close: '<path d="m6 6 12 12M6 18 18 6"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-14 4h1m3 0h1m3 0h1m-9 3h1m3 0h1"/>',
+  template: '<rect x="4" y="3" width="16" height="18" rx="2" stroke-dasharray="4 3"/><path d="M9 12h6m-3-3v6"/>',
+  bases: '<rect x="3" y="4" width="18" height="16" rx="1.7"/><path d="M3 9h18M3 14.5h18M10 9v11"/>',
+  graph: '<circle cx="6" cy="12" r="3.3"/><circle cx="17" cy="5" r="3"/><circle cx="18" cy="18.5" r="3"/><path d="m9 10 5.3-3.4M9 13.5l6.5 3.5"/>',
+  canvas: '<rect x="2" y="4" width="8" height="6" rx="1.3"/><rect x="14" y="14" width="8" height="6" rx="1.3"/><path d="M10 7h5q3 0 3 3v4M6 10v6q0 1 1 1h2"/>',
+  draw: '<path d="m3 20 3-11 10-4 4 4-4 10-12 2ZM14 4l3-2 5 5-2 3M5 20l5-5"/><circle cx="12" cy="13" r="2.5"/>',
+  recovery: '<path d="M3 5v5h5m-5 0a9 9 0 1 1 2 8M12 7v5l3 2"/>',
+  settings: '<path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/>',
+  layout: '<rect x="2.5" y="3.5" width="19" height="17" rx="2"/><path d="M10 4v16M3 12h7"/>',
+  more: '<path stroke-width="3.5" d="M5 12h.1m6.9 0h.1m6.9 0h.1"/>',
+  refresh: '<path d="M21 5v6h-6M3 19v-6h6M4 9a8.6 8.6 0 0 1 16-1l1 3M3 13l1 3a8.6 8.6 0 0 0 16-1"/>',
+  lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3"/>',
+  folderopen: '<path d="M2 18V6q0-2 2-2h6l2 2.5h6q2 0 2 2M2 19l3-9h17l-3 10H3Z"/>',
+  pin: '<path d="m14 3 7 7-2 1-4 4v4L5 9h4l4-4ZM4 20l6-6"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.3M3 12h.3M3 18h.3"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  left: '<path d="m15 6-6 6 6 6"/>',
+  minus: '<path d="M5 12h14"/>',
+  pan: '<path d="M12 2v20M2 12h20M9 5l3-3 3 3M5 9l-3 3 3 3m14-6 3 3-3 3m-10 7 3 3 3-3"/>',
+  select: '<path d="M4 3l16 9-7 1-3 7Z"/>',
+  rect: '<rect x="3" y="5" width="18" height="14" rx="1"/>',
+  line: '<path d="M4 20 20 4"/>',
+  link: '<path d="M9 15l6-6m-4-2 2-2a5 5 0 0 1 7 7l-3 3m-9-6-4 4a5 5 0 1 0 7 7l2-2"/>'
+}
+
+const draft = [
+  "By five, light had reached the windows of the ticket office. Outside, two cyclists leaned their bikes against the rail and waited for the kettle to boil.",
+  "",
+  "## The first crossing",
+  "",
+  "I had come to record the sound of the harbor before the engines started. Instead I got six minutes of spoons against thick white cups.",
+  "",
+  "Ren opened the gate just wide enough for a bicycle. She kept one hand on the latch and pointed out past the breakwater.",
+  "",
+  "> On an ebb tide, listen for a second bell.",
+  "",
+  "The first rang from the wheelhouse. The second came back from the other side of the water.",
+  "",
+  "## Back at the pier",
+  "",
+  "- [x] Check the time on the field recording",
+  "- [ ] Ask Ren about the winter timetable"
+]
+const matches = [
+  ["Fieldwork/harbor.md",18,"At ebb tide the ferry waits outside the breakwater."],
+  ["Interviews/ren.md",42,"“On an ebb tide, listen for a second bell.”"],
+  ["Fieldwork/june-06.md",7,"05:40, ebb tide. Two bicycles on the lower deck."],
+  ["Research/tides.md",23,"An ebb tide runs toward the open sea."],
+  ["Fieldwork/sounds.md",12,"Chain rattles against the ramp at ebb tide."],
+  ["Drafts/first-ferry.md",9,"> On an ebb tide, listen for a second bell."]
+]
+
+const folders = { 'All notes':128, Drafts:9, Fieldwork:35, Interviews:17, Research:26, Reading:18, Archive:23 }
+const tools = { calendar:'Calendar', templates:'Templates', bases:'Bases', graph:'Graph', canvas:'Canvas', draw:'Draw', recovery:'Recovery', settings:'Settings' }
+const icons = { find:'search', templates:'template', writing:'edit', reader:'note', notes:'list', panels:'layout', commands:'cmd', welcome:'folderopen', schedule:'calendar', files:'folder', empty:'layout', focus:'max', floating:'float' }
+const grow = '<span class="flex"></span>'
+const sep = '<span class="sep"></span>'
+const icon = name => name ? `<svg class="icon ${name}" viewBox="0 0 24 24" aria-hidden="true">${paths[icons[name] || name]}</svg>` : ''
+const btn = (label, to, glyph, cls='') => to
+  ? `<a class="btn ${cls}" href="#${to}">${icon(glyph)}${label}</a>`
+  : `<span class="btn ${cls}">${icon(glyph)}${label}</span>`
+const key = (name, label, to) => to
+  ? `<a class="btn" aria-label="${label}" title="${label}" href="#${to}">${icon(name)}</a>`
+  : `<span class="btn" title="${label}">${icon(name)}</span>`
+const ok = (text,to) => btn(text,to,null,'primary')
+const list = (title, info, to, active=false) => {
+  const tag = to ? 'a' : 'div'
+  return `<${tag} ${to ? 'href="#'+to+'"' : ''} class="list ${active?'on':''}"><b>${title}</b><small>${info}</small></${tag}>`
+}
+const field = (value, lead='', end='') => `<div class="field">${icon(lead)}<span class="clamp flex">${value}</span>${icon(end)}</div>`
+const status = (value, type='good', glyph='saved') => `<span class="row ${type}">${icon(glyph)}${value}</span>`
+const footer = (text,extra='') => `<footer>${text}${grow}${extra}</footer>`
+const head = (title,actions='',back='reader') => `<div class="head">${icon('grip')}<b class="label clamp">${title}</b>${grow}${actions}<div class="tools">${key('close','Close panel',back)}</div></div>`
+const sheet = content => `<div class="stack flex surface">${content}</div>`
+const strip = html => `<div class="strip wrap">${html}</div>`
+const table = (labels,rows,cls='') => `<div class="scroll flex"><table class="${cls}"><thead><tr>${labels.map(x=>'<th>'+x+'</th>').join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`
+const line = (values,chosen=false) => `<tr class="${chosen?'on':''}">${values.map(x=>'<td>'+x+'</td>').join('')}</tr>`
+const pane = (side, content) => `<div class="split flex">${side}${content}</div>`
+const section = (name,body,actions='',back) => sheet(head(name,actions,back)+body)
+const dialog = (title,text,actions) => `<div class="shade"><div class="dialog" role="dialog" aria-label="${title}"><div class="pad"><h2>${title}</h2>${text}</div><footer class="wrap">${actions}</footer></div></div>`
+const blank = (glyph,name,copy,actions) => `<div class="empty"><div>${icon(glyph)}<h2>${name}</h2><p>${copy}</p><div class="wrap">${actions}</div></div></div>`
+const folderButtons = Object.entries(folders).map(([title,n],j)=>
+  btn((j?icon('right')+icon('folder'):icon('folders'))+title+'<small>'+n+'</small>',j?'notes':'reader',null,j?'':'on')).join('')
+let view, compact, activeTool, reference=1, visualOrigin='canvas'
+let restore='writing', previousLayout, heading, query='ebb tide'
+function highlight(text) {
+  const index=text.toLowerCase().indexOf(query.toLowerCase())
+  if(!query || index<0) return text
+  const end=index+query.length
+  return text.slice(0,index)+'<mark>'+text.slice(index,end)+'</mark>'+text.slice(end)
+}
+function chrome() {
+  const editing = ['writing','floating','focus','right','dock','find','commands','panels','conflict','search'].includes(view)
+  const searching = view==='search' || (compact && view==='right')
+  const home = editing ? 'writing' : 'reader'
+  const tool = activeTool || home
+  const label = tools[tool] || (editing?'Editor':'Notes')
+  const title = view==='welcome' ? 'Clin' : 'North Pier'
+  const vault = btn(title+icon('down'),'welcome','logo','vault')
+  const nav = view==='welcome' ? '' : sep+btn(label,tool,tool,searching?'':'active')+btn('Search','search','search',searching?'active':'')+grow+
+    (compact?key('layout','Panels','panels'):btn('Panels'+icon('down'),'panels','layout'))+sep+btn('Commands <kbd>Ctrl Shift P</kbd>','commands','cmd','wide')
+  return `<header class="bar">${vault}${nav}${compact?key('cmd','Commands','commands'):''}</header>`
+}
+function rail() {
+  const group = (start,end) => Object.entries(tools).slice(start,end).map(([id,name])=>btn(name,id,id,activeTool===id?'on':'')).join('')
+  return `<aside class="rail">
+    <div class="head">${icon('grip')}<b class="label">Folders</b>${grow}<div class="tools">${key('float','Arrange folders','panels')}${key('max','Manage panels','panels')}${key('close','Focus editor','focus')}</div></div>
+    <div class="group tree">${folderButtons}</div>
+    <div class="group">${group(0,6)}</div>
+    <div class="group end">${group(6)}</div>
+  </aside>`
+}
+function documentHead(actions,path='Drafts/first-ferry.md',editing=false) {
+  const [folder,name]=path.split('/')
+  const max = view==='focus'
+  return `<div class="head">${icon('grip')}${icon('note')}<span class="dim optional">${folder}</span><span class="row optional">${icon('right')}</span>
+    <b class="clamp">${name}</b>${grow}${actions}${sep}<div class="tools">
+    ${editing?key(max?'restore':'max',max?'Restore workspace':'Maximize editor',max?restore:'focus'):''}
+    ${key('close','Close note',editing?'reader':'notes')}</div></div>`
+}
+function editor(preview) {
+  const find = view==='find'
+  const lines = draft.map((txt,j)=>{
+    let code = txt.replace(/^(##|>|- \[.\]) /,'<span class="amber">$1 </span>')
+    if (txt.startsWith('#')) code='<b>'+code+'</b>'
+    if (find) code=code.replace('bell','<mark>bell</mark>')
+    return `<div class="line ${j===8?'quote':''}" data-line="${j+1}">${code}${j===8?'<span class="caret"></span>':''}</div>`
+  }).join('')
+  return sheet(documentHead(btn('Find','find','search')+btn('Save')+ok('Done','reader'),undefined,true)+
+    (find?strip(field('bell','search')+'<small>1 matching line</small>'+grow+btn('Previous')+btn('Next')+key('close','Close find','focus')):'')+
+    `<div class="flex scroll"><div class="page"><h1>The first ferry</h1><div class="source">${lines}</div></div></div>`+
+    footer(status('Saved'),'<span>Ln 9, Col 44</span><span>Markdown</span>')+preview)
+}
+function search(full=false) {
+  const floating=view==='floating'
+  const rows=matches.map(([path,n,text],j)=>line([path,n,`<a href="#result" data-match="${j}">${text}</a>`],j===reference))
+  const modes=full?key('restore','Restore workspace',restore):btn(floating?'Dock':'Float',floating?'writing':'floating',floating?'dock':'float')+key('max','Maximize search','search')
+  return `<section class="stack results ${floating?'floating':''} ${full?'full':''}">
+    ${full||floating?'':'<div class="divider" title="Drag to resize. Double-click to reset."></div>'}
+    <div class="head">${full?'':icon('grip')}<b class="label">Search</b>
+      <label class="field">${icon('search')}<input type="search" aria-label="Filter sample matches"></label>
+      <div class="hint">${icon('lock')}<span id="matches">Saved text · 6 lines</span>　All notes ${icon('down')}</div>${grow}
+      <div class="tools">${modes}${key('close','Close search','focus')}</div>
+    </div>
+    ${table(['Note','Line','Saved text'],rows,'hits')}
+  </section>`
+}
+function workspace() {
+  if(view==='search'||(compact && view==='right')) return search(true)
+  const side=view==='right'
+  const tiled=(!compact && ['writing','dock','panels','commands','right'].includes(view))||view==='floating'
+  const preview=view==='dock'?'<a href="#right" id="drop" class="right" style="pointer-events:auto"><span>Dock right</span></a>':''
+  return `<div class="work flex ${side?'sideways':''}">${editor(preview)}${tiled?search():''}</div>`
+}
+function reader() {
+  const hasList = !compact && view!=='outline'
+  const noteList = `<div class="menu stack ${view==='notes'?'flex':''}">
+    ${head('Notes',btn('Search','search','search'),'empty')}
+    <div class="inset"><label class="field">${icon('search')}<input type="search" aria-label="Filter title or path" placeholder="Filter title or path" value="${view==='notes'?'ferry':''}"></label></div>
+    <div class="scroll flex" id="notes">
+      ${[
+        ['The first ferry','Drafts/first-ferry.md'],['Harbor log','Fieldwork/harbor.md'],['Ren · interview','Interviews/ren.md'],
+        ['June 6, 05:40','Fieldwork/june-06.md'],['Ferry timetable','Research/ferry.md'],['Recording notes','Fieldwork/sounds.md'],
+        ['Tide tables','Research/tides.md'],['The winter ferry','Drafts/winter.md'],['Coast paths','Reading/coast-paths.md'],
+        ['Seawall survey','Fieldwork/seawall.md'],['Old ticket office','Archive/tickets.md']
+      ].map(([name,path],j)=>list(name,path,j===0?'reader':null,j===0)).join('')}
+    </div>
+    ${footer('All notes',btn('Filter','notes','filter'))}
+  </div>`
+  if(view==='notes') return pane(noteList,compact?'':sheet(blank('note','Select a note','Choose a title to read its saved contents.',btn('Clear filter','reader'))))
+  const outline=view==='outline'? `<div class="panel scroll">${head('Headings')}
+    ${list('The first crossing','Line 3','reader',true)}${list('Back at the pier','Line 13','reader')}</div>`:''
+  if(compact && outline) return outline
+  const actions=(compact?btn('Back','notes'):'')+btn('Headings','outline','list')+ok('Edit','consent')
+  const note = sheet(documentHead(actions)+`
+    <div class="scroll flex"><div class="page prose">
+    <h1>The first ferry</h1><p>${draft[0]}</p><h2>The first crossing</h2><p>${draft[4]}</p><p>${draft[6]}</p>
+    <blockquote>${draft[8].slice(2)}</blockquote><p>${draft[10]}</p><h2>Back at the pier</h2>
+    <p class="row">${icon('check')} Check the time on the field recording</p><p class="row">${icon('rect')} Ask Ren about the winter timetable</p>
+    </div></div>`+footer(status('Read-only','dim','lock'),btn('Schedule note','schedule','calendar')))
+  return pane(hasList?noteList:'',note+outline)
+}
+function result() {
+  const [file,n,copy]=matches[reference]
+  const passage=reference===1?['R: I count the sound coming back.','','Q: What changes when the tide turns?',copy,'','Q: Is the second one from the point?','R: From the red buoy, a little farther out.']:[copy]
+  return sheet(documentHead(btn('Results','search','search')+ok('Back to draft','writing'),file)+
+    '<div class="scroll flex"><div class="page source">'+passage.map((s,j)=>`<div class="line" data-line="${n+j-passage.indexOf(copy)}">${highlight(s)}</div>`).join('')+
+    '</div></div>'+footer(status('Read-only source','dim','lock'),'Line '+n))
+}
+function menu() {
+  const panels=view==='panels'
+  const entries = panels ? [
+    ['writing','Editor and search'],['floating','Float search'],['right','Dock search on right'],['focus','Maximize editor'],
+    ['reader','Folders and notes'],...Object.entries(tools),['empty','Close all panels'],['writing','Reset layout']
+  ] : [
+    ['search','Search saved text','Ctrl Shift F'],['find','Find in draft','Ctrl F'],['reader','Finish editing','Ctrl Enter'],
+    ['calendar','Open calendar'],['templates','New note from template'],['graph','Explore graph'],
+    ['panels','Arrange panels'],['settings','Settings'],['welcome','Open folder…','Ctrl O']
+  ]
+  return `<div class="shade"><div class="dialog ${panels?'shelf':''}" role="dialog" aria-label="${panels?'Panels':'Commands'}">
+    ${panels?head('Panels','','writing'):'<div class="inset"><label class="field">'+icon('search')+'<input type="search" aria-label="Find a command" placeholder="Find a command"></label></div>'}
+    <div class="stack">${entries.map(([id,text,k])=>btn(text+(k?'<kbd>'+k+'</kbd>':''),id,id,'choice')).join('')}</div>
+    ${panels?'':footer('Enter to run',btn('Esc to close','writing'))}</div></div>`
+}
+const appointments = [
+  [3,'07:15','Harbor walk'],[6,'05:40','First ferry'],[10,'09:00','Transcription'],
+  [15,'14:00','Copy edit'],[18,'06:15','Field recording'],[18,'11:00','Call Ren'],[22,'14:00','Copy edit'],
+  [24,'16:00','Draft review'],[26,'09:45','Sound mix'],[29,'14:00','Copy edit'],[32,'10:00','Send proofs'],[36,'14:00','Copy edit']
+]
+function calendar() {
+  const agenda=view==='agenda'
+  const bar=strip('<h3 style="margin:0">June 2026</h3>'+btn('Today','calendar')+grow+
+    btn('Month','calendar',null,agenda?'':'on')+btn('Agenda','agenda',null,agenda?'on':'')+ok('New event','schedule'))
+  const days=Array.from({length:42},(_,j)=>{
+    const d=j+1,events=appointments.filter(e=>e[0]===d)
+    const tag=d===18?'a':'div'
+    return `<${tag} ${d===18?'href="#event" class="on"':d>30?'class="dim"':''}><span class="date">${d>30?d-30:d}</span>${events.map(e=>'<small>'+e[2]+'</small>').join('')}</${tag}>`
+  })
+  const month='<div class="scroll flex"><div class="month">'+['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>'<div class="label">'+d+'</div>').join('')+days.join('')+'</div></div>'
+  const rows=appointments.filter(([d])=>d>=18).map(([d,t,title],i)=>line([d>30?'Jul '+(d-30):'Jun '+d,t,i===0?'<a href="#event">'+title+'</a>':title,title==='Copy edit'?'Weekly':'Local'],i===0))
+  const detail=`<div class="${view==='event'?'form':'panel'} scroll">
+    <div class="pad"><h3>Thursday, June 18</h3><span class="dim">2 local events</span></div>
+    <a class="event row on" href="#event"><span class="mono">06:15</span> Field recording</a>
+    <div class="event row"><span class="mono">11:00</span> Call Ren</div>
+    <div class="pad"><h2>Field recording</h2><p>06:15 – 07:30<br>North pier, lower deck</p>
+    <p>Catch the two bells before the engines start. Bring a spare windscreen.</p>
+    <div class="wrap">${btn('Edit',null,'edit')}${btn('Delete',null,null,'alert')}</div>
+    <hr><h3>Linked notes</h3>${view==='retry'?'<p>No linked notes.</p>':
+      list('The first ferry','Drafts/first-ferry.md','reader')+'<div class="wrap">'+btn('Unlink note',null,'link')+'</div>'}
+    </div>
+  </div>`
+  if(view==='event') return section('Event details',detail+footer('Local event',btn('Back to month','calendar','calendar')),btn('Agenda','agenda','list'),'calendar')
+  const body=pane(agenda?table(['Date','Time','Event','Series'],rows):month,compact?'':detail)
+  return section('Calendar',bar+body+footer(agenda?'30 days from June 18':'June 18 selected',btn('Event details','event')),btn('Schedule note','schedule','calendar'))
+}
+function schedule() {
+  const fields=[['Title','Field recording'],['Start','2026-06-18T06:15'],['End','2026-06-18T07:30'],['Location','North pier, lower deck'],['Description','Catch the two bells before the engines start.'],['RRULE (optional)','No recurrence']]
+  return section('Schedule note',`<div class="scroll flex"><div class="form"><h2>The first ferry</h2>
+    <p>Link Drafts/first-ferry.md to a new local event.</p>
+    ${fields.map(([title,text])=>'<div class="property">'+title+field(text)+'</div>').join('')}
+    <p class="dim">Times use the system time zone. For all-day events, the end date is exclusive.</p></div></div>`+
+    footer('Local event',btn('Cancel','calendar')+ok('Create event and link note','event')),'','calendar')
+}
+function templates() {
+  const options=`<div class="menu scroll">
+    ${list('Field log','field-log.toml','templates',true)}${list('Interview','interview.toml')}${list('Chapter outline','chapter.toml')}
+    <div class="pad">Destination folder${field('Fieldwork','folder','down')}<br>Title override${field('June 18, 06:15')}<br>${btn('Preview','templates','note','on')}</div></div>`
+  const source=`---
+title: "June 18, 06:15"
+date: 2026-06-18
+tags: [fieldwork, north-pier]
+---
+
+## Conditions
+
+- Tide:
+- Wind:
+- Visibility:
+
+## Sound log
+
+- [ ] Check the recorder
+- [ ] Mark the first crossing
+
+## Notes`
+  const preview=`<div class="scroll flex"><div class="pad"><h3>Fieldwork/june-18-0615.md</h3>
+    <p class="dim">Preview from field-log.toml · 06:12</p><hr><pre>${source}</pre></div></div>`
+  return section('Templates',(compact?'<div class="scroll flex">'+options+preview+'</div>':pane(options,preview))+
+    footer('Creates a new file',ok('Create note','reader')))
+}
+function files() {
+  const names=[['bases','Stories.base','2 saved views'],['canvas','Crossing.canvas','4 nodes'],['draw','Ferry.draw','Drawing v2']]
+  return section('Files',strip(field('Find by name','search')+grow+btn('Whole vault','files'))+
+    table(['File','Type','Details'],names.map(([id,n,t])=>line([`<a href="#${id}" class="row">${icon(id)}${n}</a>`,tools[id],t])))+
+    footer('North Pier',btn('New Canvas',null,'plus')+btn('New Drawing',null,'plus')))
+}
+function bases() {
+  const data=[
+    ['The first ferry','Draft','Ren','Jun 18'],['The winter ferry','Outline','Ren','Jun 29'],
+    ['Harbor log','Ready','Ira','Jun 6'],['Seawall survey','Ready','Mo','Jun 12'],
+    ['Old ticket office','Draft','Ira','Jun 22'],['The crossing bell','Outline','Ren','Jun 26'],
+    ['Coast paths','Ready','Mo','Jun 15'],['A low tide','Draft','Ira','Jun 24']
+  ]
+  const inspector=`<div class="panel scroll"><div class="pad"><h3>The first ferry</h3><small>Drafts/first-ferry.md</small>
+    <div class="setting row">Status ${grow}Draft ${key('edit','Edit status','property')}</div>
+    <div class="setting row">Source ${grow}Ren ${key('edit','Edit source')}</div>
+    <div class="setting row">Modified ${grow}Jun 18 ${icon('lock')}</div>
+    <br>${btn('Open note','reader','note','on')}</div></div>`
+  return section('Stories.base',strip(btn('All stories','bases',null,'on')+btn('In progress')+grow+field('Find a row','search'))+
+    pane(table(['Title','Status','Source','Modified'],data.map(([name,t,s,d],j)=>line([j?name:'<a href="#property">'+name+'</a>',t,s,d],j===0))),compact?'':inspector)+
+    footer('8 notes',btn('Edit property','property','edit')),btn('Files','files','folder'))
+}
+function graph() {
+  const nodes=[
+    [338,282,'The first ferry'],[150,175,'Ren · interview'],[490,128,'Harbor log'],[556,337,'Tide tables'],
+    [235,458,'June 6'],[116,342,'Sound log'],[465,488,'The winter ferry'],[329,76,'Ticket office'],
+    [90,504,'Tapes'],[623,206,'Seawall'],[97,66,'Voices'],[604,476,'Coast paths']
+  ]
+  const links=[[1,5],[2,9],[7,2],[9,3],[5,4],[4,8],[6,4],[6,11],[10,1],[7,1],[3,11],[0,1],[0,2],[0,3],[4,0],[5,0],[6,0]]
+  return links.map(([a,b])=>`<path d="M${nodes[a][0]} ${nodes[a][1]} L${nodes[b][0]} ${nodes[b][1]}" stroke="${a*b?'var(--rule)':'var(--accent)'}" stroke-opacity="${a*b?'.7':'.65'}"/>`).join('')+
+    nodes.map(([x,y,name],i)=>`<g transform="translate(${x} ${y})">
+      ${i?'':'<circle r="24" fill="var(--selected)" stroke="var(--accent)"/>'}
+      <circle r="${i===0?13:i<7?9:5}" fill="${i<7?'var(--accent)':'var(--dim)'}" stroke="var(--base)" stroke-width="2"/>
+      <text y="${i?30:48}" text-anchor="middle" stroke="var(--base)" stroke-width="6" paint-order="stroke" class="${i?'':'hot'}">${name}</text></g>`).join('')
+}
+function canvas() {
+  const node=(x,y,name,path,selected=false)=>`<g transform="translate(${x} ${y})">
+    <rect width="228" height="90" rx="5" fill="${selected?'var(--selected)':'var(--rail)'}" stroke="${selected?'var(--accent)':'var(--rule)'}" stroke-width="${selected?2:1}"/>
+    <text x="16" y="34" class="${selected?'hot':''}">${name}</text><text x="16" y="62" class="meta">${path}</text>
+    ${selected?'<rect x="223" y="85" width="10" height="10" fill="var(--accent)"/>':''}</g>`
+  return `<g class="stroke" stroke-width="1.8">
+    <path d="M278 135 C330 135 360 242 417 242m-9-5 9 5-9 5M278 315C333 315 360 278 417 278m-9-5 9 5-9 5"/>
+    <path class="warm" d="M532 305v130m-6-10 6 10 6-10"/></g>
+    <text class="meta" x="331" y="164">quote</text><text class="meta" x="316" y="330">timing</text>
+    <text class="meta" x="547" y="374">next</text>
+    ${node(50,90,'Ren · interview','Interviews/ren.md')}${node(50,270,'Harbor log','Fieldwork/harbor.md')}
+    ${node(418,215,'The first ferry','Drafts/first-ferry.md',true)}${node(418,435,'Verify winter departure','Text')}`
+}
+function drawing() {
+  return `<g class="stroke" stroke-width="2.5">
+    <path d="M76 339l52 74 407 1 80-74-539-1m28 39 471 2M147 337l3-64 325-1 35 66M214 271l3-71h155l33 72M206 199l175-2M270 196v-62m-27 21 54-1M443 270l-1-35h25l12 46"/>
+    <path d="M232 254l1-38h39l-1 38Zm58-1v-37h37l1 37Zm53-37 1 37h34l-17-37Zm-180 62v53M96 339l-4-40h48M530 338v-39h64l-1 40"/>
+    ${Array.from({length:9},(_,j)=>'<path d="M'+(183+32*j)+' 292h18v26h-18Z"/>').join('')}
+    <path d="M59 420q78-8 165 0t190-1 201 2M110 439q72-9 139-2m111 5q91-7 218 0M171 462l73-1m195-1h65" stroke-width="1.4"/>
+    <g class="warm"><path d="M84 350l519 1M105 372l474 2M269 137l37 4-9 10-28-3Z"/>
+    <path stroke-width="1.5" d="M375 225l71-81h119m-59 214 61-82h59M128 467v40m407-40v40M129 491h404m-394-5-10 5 10 5m385-10 10 5-10 5"/></g>
+    </g><text x="450" y="131" class="hot">Wheelhouse</text><text x="568" y="263" class="hot">Hull</text><text x="303" y="518" class="meta">18.5 m</text>`
+}
+function visual(kind) {
+  const read=kind==='graph', board=kind==='canvas'
+  const name=read?'Graph':board?'Crossing.canvas':'Ferry.draw'
+  const items=read?['The first ferry','Ren · interview','Harbor log','Tide tables']:board?
+    ['The first ferry','Harbor log','Ren · interview','Verify winter departure']:['Hull stripe','Wheelhouse','Hull','Waterline']
+  const actions=(read?'':btn('Files','files','folder')+ok('Save'))+btn('Items and details','inspector',null,'narrow')
+  const controls=btn('Select',null,'select','on')+btn('Pan',null,'pan')+
+    (read?'':board?btn('Add note',null,'plus')+btn('Add text')+btn('Connect',null,'link'):btn('Pen',null,'draw')+btn('Rectangle',null,'rect')+btn('Line',null,'line')+btn(compact?'Text':'Add text'))+
+    grow+'<div class="row zoom">'+key('minus','Zoom out')+'100%'+key('plus','Zoom in')+'</div>'+btn('Fit')
+  const edit=read?`<small>Drafts/first-ferry.md</small><br><br>${ok('Open note','reader')}<hr><h3>Linked notes</h3>
+    ${['To · Interviews/ren.md','To · Fieldwork/harbor.md','To · Research/tides.md','From · Fieldwork/june-06.md','From · Fieldwork/sounds.md','From · Drafts/winter.md'].map(t=>'<p class="hint">'+t+'</p>').join('')}`:
+    (board?'<small>Drafts/first-ferry.md</small><hr><p class="mono">418, 215 · 228 × 90</p><div class="wrap">'+btn('Change note')+btn('Open note','reader')+btn('Resize')+btn('Connect')+'</div>':
+    '<small>Line · 519 × 1</small><hr><p>Color for new marks</p><div class="row">'+['var(--accent)','var(--ink)','var(--good)','var(--alert)'].map(c=>'<span class="swatch" style="background:'+c+'"></span>').join('')+'</div><br>'+btn('Enter points'))+
+    '<div class="wrap">'+btn('Move')+btn('Remove',null,null,'alert')+'</div>'
+  const inspector=`<div class="panel scroll"><div class="inset">${field('Find an item','search')}</div>
+    ${items.map((n,j)=>list(n,read?['6 links','4 links','3 links','3 links'][j]:board?(j===3?'Text':'Note'):(j?'Stroke':'Line'),null,!j)).join('')}
+    <div class="pad"><h3>${items[0]}</h3>${edit}</div></div>`
+  const frame=!compact?'0 0 700 580':read?'0 112 700 310':board?'0 70 700 310':'0 92 700 365'
+  const stage=`<div class="flex stage"><svg class="art" role="img" aria-label="${name}" viewBox="${frame}">
+    <defs><pattern id="grid" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".95" fill="var(--dot)"/></pattern></defs>
+    ${read?graph():'<rect x="-500" y="-400" width="1700" height="1380" fill="url(#grid)"/>'+(board?canvas():drawing())}</svg></div>`
+  if(view==='inspector') return section('Items and details',pane(compact?'':stage,inspector),btn('Show workspace',kind),kind)
+  return section(name,strip(controls)+pane(stage,compact?'':inspector)+
+    footer(read?status('Read-only','dim','lock'):status('Unsaved','amber','edit'),read?'12 notes · 17 links':'No autosave or recovery. Saving clears undo history.'),actions,read?'reader':'unsaved')
+}
+// Only the Search pane is movable in this review model.
+function arrange(edge) {
+  const work=app.querySelector('.work')
+  const panel=work.querySelector('.results')
+  if(edge==='swap') {
+    work.classList.toggle('reverse')
+    return
+  }
+  if(panel.classList.contains('floating')) {
+    history.replaceState(null,'','#writing')
+    render()
+  }
+  const layout=app.querySelector('.work')
+  layout.classList.toggle('sideways',edge==='right'||edge==='left')
+  layout.classList.toggle('reverse',edge==='left'||edge==='top')
+  layout.querySelector('.results').removeAttribute('style')
+}
+app.onpointerdown=e=>{
+  const head=e.target.closest('.results:not(.full) .head,.divider')
+  if(!head||e.button!==0||e.target.closest('a,.field,.tools')) return
+  e.preventDefault()
+  const panel=head.parentElement, work=panel.parentElement
+  const floating=panel.classList.contains('floating')
+  const scale=app.getBoundingClientRect().width/app.offsetWidth
+  const start=panel.getBoundingClientRect(), bounds=work.getBoundingClientRect()
+  const side=work.classList.contains('sideways'),reverse=work.classList.contains('reverse')
+  const resize=head.classList.contains('divider')
+  let edge
+  head.setPointerCapture(e.pointerId)
+  head.onpointermove=event=>{
+    const dx=event.clientX-e.clientX, dy=event.clientY-e.clientY
+    if(Math.abs(dx)+Math.abs(dy)<4) return
+    if(resize) {
+      const extent=side?work.clientWidth:work.clientHeight
+      const next=((side?start.width:start.height)+(reverse?1:-1)*(side?dx:dy))/scale
+      panel.style[side?'width':'height']=Math.min(extent-(side?360:190),Math.max(side?260:160,next))+'px'
+      return
+    }
+    const rect=work.querySelector('.surface').getBoundingClientRect()
+    const x=(event.clientX-rect.left)/rect.width,y=(event.clientY-rect.top)/rect.height
+    const dist=Math.min(x,1-x,y,1-y)
+    edge=!compact && dist<(floating ? .10 : .28)?['left','right','top','bottom'][[x,1-x,y,1-y].indexOf(dist)]:
+      (!floating&&dist>=0?'swap':null)
+    if(!floating&&dist<0) edge=null
+    if(floating) {
+      panel.style.left=Math.max(0,Math.min(bounds.width-start.width,start.left-bounds.left+dx))/scale+'px'
+      panel.style.top=Math.max(0,Math.min(bounds.height-start.height,start.top-bounds.top+dy))/scale+'px'
+    }
+    work.querySelector('#drop')?.remove()
+    if(edge) work.querySelector('.surface').insertAdjacentHTML('beforeend',
+      '<div id="drop" class="'+edge+'"><span>'+(edge==='swap'?'Swap panels':'Dock '+edge)+'</span></div>')
+  }
+  head.onpointerup=head.onpointercancel=event=>{
+    head.onpointermove=head.onpointercancel=head.onpointerup=null
+    work.querySelector('#drop')?.remove()
+    if(event.type==='pointerup'&&edge) arrange(edge)
+  }
+}
+app.ondblclick=e=>{
+  if(e.target.closest('.divider')) app.querySelector('.results').removeAttribute('style')
+}
+
+function comparison() {
+  const conflict=view==='conflict',blocked=view==='changed'
+  const note=conflict?'Autosave paused. Another client changed this file. Copy your work before discarding it.':blocked?
+    'The file changed after this draft was made. You can copy the draft, but it cannot replace the saved file.':
+    'The saved revision matches. Applying this draft replaces the saved note.'
+  const show=(title,local)=>`<div class="stack"><div class="strip row">${icon(local?'edit':'note')}<b>${title}</b></div>
+    <pre class="scroll">The first ferry
+
+## The first crossing
+
+${draft[6]}
+
+<mark>${local?'&gt; On an ebb tide, listen for a second bell.':'&gt; Wait for the second bell.'}</mark>
+${local?draft[10]:'The second bell sounded across the water.'}
+
+## Back at the pier
+
+${draft[14]}</pre></div>`
+  const info=conflict?'Working copy':blocked?'Draft 2 of 2':'Draft 1 of 2'
+  return section(conflict?'Review disk':'Recovery',strip(icon('note')+'<b>Drafts/first-ferry.md</b>'+grow+info)+
+    '<div class="notice '+(conflict||blocked?'problem':'')+'">'+note+'</div>'+
+    '<div class="split flex compare">'+show(conflict?'Working copy':'Recovery draft',true)+show('Saved on disk',false)+'</div>'+
+    '<div class="strip wrap">'+btn(conflict?'Copy changes':'Copy draft')+btn('Discard…',conflict?null:'discard',null,'alert')+grow+
+    (conflict?ok('Keep editing','focus'):btn('Next record',blocked?'recovery':'changed')+(blocked?ok('Keep draft','reader'):ok('Apply draft','reader')))+'</div>',
+    '',conflict?'focus':'reader')
+}
+function settings() {
+  function setting(title,...options) {
+    return `<label class="row setting">${title}<select>${options.map(x=>'<option>'+x+'</option>').join('')}</select></label>`
+  }
+  return section('Settings',`<div class="scroll flex"><div class="form"><h2>Shared profile</h2>
+    <p>Changes to <code>config.toml</code> also affect terminal Clin.</p>
+    <h3>Notes</h3>${setting('Sort notes by','Modified','Title','Default (Title)')}
+    ${setting('Order','Descending','Ascending','Default (Ascending)')}${setting('Pinned notes first','On','Off')}
+    <h3>Editor</h3>${setting('Wrap text in next editor','On','Off')}
+    <h3>Calendar</h3>${setting('Week starts on','Monday','Sunday')}</div></div>`+
+    footer(btn('Reload profile','settings','refresh'),btn('Cancel','reader')+ok('Apply','reader')))
+}
+function content() {
+  switch(view) {
+    case 'welcome': return sheet(blank('folderopen','Open a vault','Choose an existing folder of Markdown or plain-text notes. Browsing won’t change any files.',ok('Open folder…','reader')))
+    case 'empty': return sheet(blank('layout','No panels open','Open a panel or restore the default workspace.',btn('Panels','panels','layout')+ok('Reset layout','reader')))
+    case 'reader': case 'outline': case 'notes': return reader()
+    case 'result': return result()
+    case 'consent': return reader()+dialog('Enable editing in North Pier?',
+      '<p>Changes save after two seconds without typing. Clin also keeps private plaintext drafts in <code>.clin</code>.</p>Terminal Clin may apply those drafts after you leave.',
+      btn('Cancel','reader')+grow+ok('Enable editing','writing'))
+    case 'panels': case 'commands': return workspace()+menu()
+    case 'calendar': case 'agenda': case 'event': return calendar()
+    case 'schedule': return schedule()
+    case 'retry': return calendar()+dialog('Event saved, note not linked',
+      'The note changed. Check both files, then retry the link. You don’t need to create the event again.',
+      btn('Review note','reader')+grow+ok('Retry link','event'))
+    case 'templates': return templates()
+    case 'files': return files()
+    case 'bases': return bases()
+    case 'property': return bases()+dialog('Edit status',
+      '<p>Apply writes to Drafts/first-ferry.md immediately. The Base definition stays unchanged.</p>'+field('In review'),
+      btn('Clear property',null,null,'alert')+grow+btn('Cancel','bases')+ok('Apply to note','bases'))
+    case 'graph': case 'draw': case 'canvas': return visual(view)
+    case 'inspector': return visual(visualOrigin)
+    case 'unsaved': return visual(visualOrigin)+dialog(visualOrigin==='draw'?'Save Ferry.draw?':'Save Crossing.canvas?',
+      'Leaving without saving loses your changes. This file has no crash recovery.',
+      btn('Discard changes','reader',null,'alert')+grow+btn('Stay',visualOrigin)+ok('Save','reader'))
+    case 'conflict': case 'recovery': case 'changed': return comparison()
+    case 'discard': return comparison()+dialog('Discard this recovery record?',
+      'This permanently removes the selected draft. It does not change the saved note.',
+      btn('Keep draft','recovery')+grow+btn('Confirm discard','reader',null,'alert'))
+    case 'settings': return settings()
+    default: return workspace()
+  }
+}
+function filter(input) {
+  const rows = input.closest('.results') ? '.hits tbody tr' : input.closest('.dialog') ? '.choice' : '#notes .list'
+  let total=0
+  if(rows.startsWith('.hits')) query=input.value
+  for(const item of app.querySelectorAll(rows)) {
+    item.hidden = !item.textContent.toLowerCase().includes(input.value.toLowerCase())
+    if(!item.hidden) total++
+    const link=item.querySelector('[data-match]')
+    if(link) link.innerHTML=highlight(matches[link.dataset.match][2])
+  }
+  const label=app.querySelector('#matches')
+  if(label&&rows.startsWith('.hits')) label.textContent='Saved text · '+total+(total===1?' line':' lines')
+  const container=app.querySelector(rows)?.closest('.scroll,.dialog')
+  if(!container) return
+  container.querySelector('.nothing')?.remove()
+  if(!total) container.insertAdjacentHTML('beforeend','<div class="nothing pad dim">No sample matches. Try a shorter search.</div>')
+}
+function fit() {
+  const scale=Math.min(1,(innerWidth-24)/app.offsetWidth,(innerHeight-document.querySelector('#review').offsetHeight-54)/app.offsetHeight)
+  const factor=Math.max(.56,scale)
+  app.style.transform='scale('+factor+')'
+  screenBox.style.width=app.offsetWidth*factor+'px'
+  screenBox.style.height=app.offsetHeight*factor+'px'
+}
+function render() {
+  const width=Number(size.value)
+  compact=width<760
+  view=Object.hasOwn(scenes,location.hash.slice(1))?location.hash.slice(1):'writing'
+  scene.value=view
+  if(['graph','draw','canvas'].includes(view)) visualOrigin=view
+  else if(view!=='inspector' && !(view==='unsaved' && visualOrigin==='draw')) visualOrigin='canvas'
+  activeTool=tools[view]?view:({event:'calendar',retry:'calendar',agenda:'calendar',schedule:'calendar',
+    inspector:visualOrigin,unsaved:visualOrigin,changed:'recovery',discard:'recovery',property:'bases'})[view]
+  app.style.width=width+'px'
+  app.style.height=({1200:780,936:680,480:360})[width]+'px'
+  app.className=theme.value
+  app.innerHTML='<div class="fill stack">'+chrome()+'<div class="split flex">'+
+    (['welcome','empty','focus','search'].includes(view)?'':rail())+content()+'</div></div>'
+  if(previousLayout && view===restore && width===previousLayout.width) {
+    const work=app.querySelector('.work')
+    work.className=previousLayout.classes
+    work.querySelector('.results').style.cssText=previousLayout.style
+  }
+  if(view!=='focus' && view!=='search') {
+    restore='writing'
+    previousLayout=null
+  }
+  document.querySelector('#detail').textContent=compact && ['writing','right','dock'].includes(view)?
+    'Compact mode shows one pane. Switch between Editor and Search above.':scenes[view][1]
+  const searchField=app.querySelector('.results input')
+  if(searchField) {
+    searchField.value=query
+    filter(searchField)
+  }
+  if(heading && view==='reader') {
+    const target=[...app.querySelectorAll('.prose h2')].find(el=>el.textContent===heading)
+    target?.scrollIntoView({block:'start'})
+  }
+  heading=null
+  const input=app.querySelector('#notes')?.parentElement.querySelector('input')
+  if(input) filter(input)
+  const modal=app.querySelector('.dialog')
+  if(modal) {
+    app.querySelector('.bar').inert=true
+    for(const child of modal.parentElement.parentElement.children) if(child!==modal.parentElement) child.inert=true
+    modal.querySelector('input,a:not(.alert)')?.focus({preventScroll:true})
+  }
+  fit()
+}
+function step(n) {
+  location.hash=scene.options[(scene.selectedIndex+n+scene.length)%scene.length].value
+}
+document.querySelector('#prev').onclick=()=>step(-1)
+document.querySelector('#next').onclick=()=>step(1)
+scene.onchange=()=>location.hash=scene.value
+size.onchange=render
+theme.onchange=()=>app.className=theme.value
+window.addEventListener('resize',fit)
+window.addEventListener('hashchange',render)
+app.oninput=e=>{ if(e.target.matches('input[type=search]')) filter(e.target) }
+function dismiss() {
+  location.hash=({consent:'reader',retry:'calendar',unsaved:visualOrigin,discard:'recovery',property:'bases'})[view]||'writing'
+}
+app.onclick=e=>{
+  const maximize=e.target.closest('.work a[href="#focus"],.work a[href="#search"]')
+  if(maximize && ['writing','right','floating'].includes(view) && !compact) {
+    const work=maximize.closest('.work')
+    restore=view
+    previousLayout={width:app.offsetWidth,classes:work.className,style:work.querySelector('.results').style.cssText}
+  }
+  if(view==='outline') heading=e.target.closest('.panel .list')?.querySelector('b').textContent
+  const source=e.target.closest('[data-match]')
+  if(source) reference=Number(source.dataset.match)
+  if(e.target.matches('.shade')) dismiss()
+}
+document.onkeydown=e=>{
+  if(e.target.matches('select')) return
+  if(e.key==='Escape') {
+    dismiss()
+  } else if(e.ctrlKey&&e.shiftKey&&e.key.toLowerCase()==='p') {
+    e.preventDefault()
+    location.hash='commands'
+  } else if(e.key==='Enter'&&e.target.matches('.dialog input')) app.querySelector('.choice:not([hidden])')?.click()
+}
+render()
+</script>
+</body></html>
