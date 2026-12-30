@@ -1,4 +1,29 @@
-# Phase 5 validation
+# Signal workspace validation
+
+Linux GPUI build `b48c125`, Rust 1.101.0. Same lockfile and engine revisions as
+Phase 5. All vault interactions below used synthetic data.
+
+- Passed formatting, locked Clippy with warnings denied, 69 default tests, debug
+  and release builds and the inverse core tree check. The one ignored load test
+  also passed separately: `cargo test --release --locked visual_load_budgets -- --ignored`.
+- On isolated Xwayland, checked both appearances at 1200×780, 936×680 and
+  480×360. See the [editor with saved references](signal.png) and
+  [compact Search](signal-compact.png). With seven notes in four folders, searching
+  for `ebb tide` returned six lines. All seven file checksums stayed unchanged
+  and no `.clin` appeared before editing.
+- Confirmed first-edit disclosure, Find selecting only `harbor`, and the saved
+  query surviving float, maximize, restore and a right-edge drop. At minimum width,
+  switched between Editor and Search and used End to scroll to Refresh in Panels.
+- Regression tests cover the editor's checkpoint and save states, conflict on
+  pane closure, docking and keyboard focus, and UTF-8 highlight boundaries.
+- A separate native Wayland startup check on headless Gamescope confirmed the
+  480×360 minimum and frame submission. Input checks used Xwayland.
+
+Direct Wayland input, assistive technology and live terminal interoperability
+were not retested. The 35-state [interactive reference](mockups/signal.html)
+uses sample data, not the native storage or input paths.
+
+# Phase 5 validation (historical)
 
 Linux development evidence for GUI `1cb1788` and terminal `97292c9c`, not a release.
 Initial interaction checks used development builds through `11f835c`. Performance

@@ -6,7 +6,7 @@ edit Canvas boards and sketch drawings.
 The desktop app uses [clin-core](https://github.com/reekta92/clin-core) directly.
 No terminal client, service, or sibling checkout is required.
 
-![Clin reading the second Decisions heading in a disposable vault](docs/reader.png)
+![Signal workspace: editing The first ferry above saved matches for “ebb tide” in a sample vault](docs/signal.png)
 
 ## Run on Linux
 
@@ -38,6 +38,22 @@ xdg-desktop-portal file chooser backend. Pass `--vault DIR` if no picker is avai
   creating or saving visual files can write to the vault. Applying settings writes to
   the shared profile.
 
+## Arrange the workspace
+
+Use **Panels** to open or focus a pane. Use Tab or Up/Down to move through
+the menu, Enter to choose and Escape to return to the Panels button. To switch
+vaults, click the vault name or press Ctrl+O.
+
+- Drag a tiled pane by its header. Drop at an edge to split the space or in the
+  center to swap panes. The highlighted area shows the destination.
+- Drag a divider to resize. Double-click it for an even split. Double-click a tiled
+  header to maximize or restore that pane.
+- Choose **Float** on Search to move it over the draft. Choose **Dock** to put it
+  back below the note, or drag it to an edge. The search query stays with the pane.
+- **Panels → Reset layout** returns to automatic sizing. By default, the folder
+  rail hides below 1020 px. Below 760 px, use **Editor** and **Search** to switch
+  [one pane at a time](docs/signal-compact.png). Reopen **Folders** from **Panels**.
+
 ## Controls
 
 | Key | Action |
@@ -60,8 +76,8 @@ xdg-desktop-portal file chooser backend. Pass `--vault DIR` if no picker is avai
 | Ctrl+Shift+O, arrows, Enter | Choose and jump to a heading |
 | Escape | Cancel composition, clear filter, dismiss headings or return to results |
 
-In [compact mode](docs/compact.png), use **Folders** to show the tree and **Back** to
-return from the reader. A removed selection stays empty until you select another note.
+In compact mode, **Back** returns from the reader to the list.
+A removed selection stays empty until you select another note.
 An incomplete refresh keeps the previous list except known failures. Retry after fixing access.
 
 Markdown supports headings, paragraphs, emphasis, strong, strike, lists, task markers,
@@ -201,8 +217,10 @@ pastes are rejected as a unit. Undo history is bounded per field (2,048 changes 
 of deltas). Only one existing public `.md` or `.txt` file can be edited at a time.
 
 **Changes autosave after two seconds without typing.** Unsaved input is also checkpointed
-as private **plaintext** in `.clin/document-recovery-v2`. A checkpoint is not a saved note.
-Only a completed checkpoint protects against forced termination. The terminal client can
+as private **plaintext** in `.clin/document-recovery-v2`. **Unsaved** means the latest
+change is not yet protected. **Draft checkpointed** means the draft is protected
+against forced termination, but the note on disk is still out of date. Wait for
+**Saved** before expecting another client to see the change. The terminal client can
 apply valid drafts automatically after the desktop releases its lease. Writing goals, when
 enabled, also update local state. Selecting another note, switching vaults, Done, Back and
 closing the window all wait for the latest save and cleanup.
@@ -221,12 +239,17 @@ reviewing drafts. Never delete the vault's `.clin` directory as a recovery short
 
 ## Search
 
-Filter by title/path and folder first, then press Ctrl+Shift+F. Enter focuses results;
-arrows and Enter open a verified **read-only source line**. Use Edit to start writing.
-Saved search excludes YAML, drafts, hidden files and unsaved changes. Ctrl+F in the
-editor includes unsaved changes. Both searches are literal, case insensitive and count
-matching body lines, not occurrences. Saved results show at most 200 lines per note
-and 20,000 overall. Refresh or repeat the search if a result changed on disk.
+**Search** (Ctrl+Shift+F) shows saved lines in the current folder and title/path
+filter. Read the excerpts without leaving the draft. Press Enter to focus results,
+then use the arrows and Enter to open a verified **read-only source line**. Opening
+another note waits for pending saves and stops on conflict. A hit in the note
+you're editing returns focus to the editor instead.
+
+**Find** (Ctrl+F in the editor) includes unsaved changes and selects the first
+match on each matching line. Search excludes YAML, drafts, hidden files and
+unsaved changes. Both are literal, case insensitive and count matching body lines,
+not occurrences. Saved results show at most 200 lines per note and 20,000 overall.
+Refresh or repeat the search if a result changed on disk.
 
 ## Development
 
@@ -239,7 +262,9 @@ cargo tree --locked -i clin-core
 ```
 
 `src/browser.rs` owns the current session and cancellable work; `src/browser/view.rs`
-owns the controls and presentation. `src/vault.rs` calls core inspection APIs.
+owns the controls and presentation. The [Signal design guide](DESIGN.md) describes
+the shared colors in `src/signal.rs` and pane layouts in `src/browser/workspace.rs`.
+`src/vault.rs` calls core inspection APIs.
 `src/navigation.rs` and `src/preview.rs` prepare tree rows and document blocks.
 `src/editor.rs` owns native input and layout. `src/browser/edit.rs` serializes writes.
 New navigation actions must use `Browser::depart`, and save actions must use

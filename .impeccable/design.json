@@ -1,0 +1,278 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-30T13:06:00Z",
+  "title": "Design System: Clin Signal",
+  "extensions": {
+    "colorMeta": {
+      "canvas": {
+        "role": "neutral",
+        "displayName": "Canvas",
+        "tonalRamp": ["oklch(15% 0.0017 264.5)", "oklch(26% 0.0029 264.5)", "oklch(38% 0.0042 264.5)", "oklch(49% 0.0044 264.5)", "oklch(61% 0.0044 264.5)", "oklch(72% 0.0041 264.5)", "oklch(84% 0.0024 264.5)", "oklch(95% 0.0007 264.5)"]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "tonalRamp": ["oklch(15% 0.0019 248.1)", "oklch(26% 0.0033 248.1)", "oklch(38% 0.0048 248.1)", "oklch(49% 0.0050 248.1)", "oklch(61% 0.0050 248.1)", "oklch(72% 0.0047 248.1)", "oklch(84% 0.0027 248.1)", "oklch(95% 0.0008 248.1)"]
+      },
+      "rail": {
+        "role": "neutral",
+        "displayName": "Rail",
+        "tonalRamp": ["oklch(15% 0.0018 248.0)", "oklch(26% 0.0032 248.0)", "oklch(38% 0.0046 248.0)", "oklch(49% 0.0049 248.0)", "oklch(61% 0.0049 248.0)", "oklch(72% 0.0046 248.0)", "oklch(84% 0.0026 248.0)", "oklch(95% 0.0008 248.0)"]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Panel",
+        "tonalRamp": ["oklch(15% 0.0024 258.4)", "oklch(26% 0.0041 258.4)", "oklch(38% 0.0060 258.4)", "oklch(49% 0.0064 258.4)", "oklch(61% 0.0064 258.4)", "oklch(72% 0.0059 258.4)", "oklch(84% 0.0034 258.4)", "oklch(95% 0.0011 258.4)"]
+      },
+      "cap": {
+        "role": "neutral",
+        "displayName": "Cap",
+        "tonalRamp": ["oklch(15% 0.0021 236.7)", "oklch(26% 0.0037 236.7)", "oklch(38% 0.0054 236.7)", "oklch(49% 0.0057 236.7)", "oklch(61% 0.0057 236.7)", "oklch(72% 0.0053 236.7)", "oklch(84% 0.0030 236.7)", "oklch(95% 0.0010 236.7)"]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "tonalRamp": ["oklch(15% 0.0015 106.5)", "oklch(26% 0.0026 106.5)", "oklch(38% 0.0038 106.5)", "oklch(49% 0.0040 106.5)", "oklch(61% 0.0040 106.5)", "oklch(72% 0.0037 106.5)", "oklch(84% 0.0021 106.5)", "oklch(95% 0.0007 106.5)"]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted",
+        "tonalRamp": ["oklch(15% 0.0044 243.7)", "oklch(26% 0.0076 243.7)", "oklch(38% 0.0111 243.7)", "oklch(49% 0.0116 243.7)", "oklch(61% 0.0116 243.7)", "oklch(72% 0.0109 243.7)", "oklch(84% 0.0062 243.7)", "oklch(95% 0.0019 243.7)"]
+      },
+      "edge": {
+        "role": "neutral",
+        "displayName": "Edge",
+        "tonalRamp": ["oklch(15% 0.0024 229.0)", "oklch(26% 0.0042 229.0)", "oklch(38% 0.0061 229.0)", "oklch(49% 0.0065 229.0)", "oklch(61% 0.0065 229.0)", "oklch(72% 0.0060 229.0)", "oklch(84% 0.0034 229.0)", "oklch(95% 0.0011 229.0)"]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Rule",
+        "tonalRamp": ["oklch(15% 0.0046 248.1)", "oklch(26% 0.0080 248.1)", "oklch(38% 0.0116 248.1)", "oklch(49% 0.0123 248.1)", "oklch(61% 0.0123 248.1)", "oklch(72% 0.0114 248.1)", "oklch(84% 0.0065 248.1)", "oklch(95% 0.0020 248.1)"]
+      },
+      "selected": {
+        "role": "primary",
+        "displayName": "Selected",
+        "tonalRamp": ["oklch(15% 0.0118 80.4)", "oklch(26% 0.0205 80.4)", "oklch(38% 0.0300 80.4)", "oklch(49% 0.0316 80.4)", "oklch(61% 0.0316 80.4)", "oklch(72% 0.0295 80.4)", "oklch(84% 0.0168 80.4)", "oklch(95% 0.0053 80.4)"]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "Accent",
+        "tonalRamp": ["oklch(15% 0.0550 79.8)", "oklch(26% 0.0954 79.8)", "oklch(38% 0.1394 79.8)", "oklch(49% 0.1468 79.8)", "oklch(61% 0.1468 79.8)", "oklch(72% 0.1370 79.8)", "oklch(84% 0.0783 79.8)", "oklch(95% 0.0245 79.8)"]
+      },
+      "good": {
+        "role": "secondary",
+        "displayName": "Good",
+        "tonalRamp": ["oklch(15% 0.0258 159.7)", "oklch(26% 0.0447 159.7)", "oklch(38% 0.0654 159.7)", "oklch(49% 0.0688 159.7)", "oklch(61% 0.0688 159.7)", "oklch(72% 0.0642 159.7)", "oklch(84% 0.0367 159.7)", "oklch(95% 0.0115 159.7)"]
+      },
+      "quote": {
+        "role": "secondary",
+        "displayName": "Quote",
+        "tonalRamp": ["oklch(15% 0.0277 85.6)", "oklch(26% 0.0480 85.6)", "oklch(38% 0.0702 85.6)", "oklch(49% 0.0739 85.6)", "oklch(61% 0.0739 85.6)", "oklch(72% 0.0690 85.6)", "oklch(84% 0.0394 85.6)", "oklch(95% 0.0123 85.6)"]
+      },
+      "warning": {
+        "role": "secondary",
+        "displayName": "Warning",
+        "tonalRamp": ["oklch(15% 0.0464 25.6)", "oklch(26% 0.0805 25.6)", "oklch(38% 0.1176 25.6)", "oklch(49% 0.1238 25.6)", "oklch(61% 0.1238 25.6)", "oklch(72% 0.1156 25.6)", "oklch(84% 0.0660 25.6)", "oklch(95% 0.0206 25.6)"]
+      },
+      "light-canvas": {
+        "role": "neutral",
+        "displayName": "Light Canvas",
+        "tonalRamp": ["oklch(15% 0.0006 247.8)", "oklch(26% 0.0011 247.8)", "oklch(38% 0.0016 247.8)", "oklch(49% 0.0017 247.8)", "oklch(61% 0.0017 247.8)", "oklch(72% 0.0016 247.8)", "oklch(84% 0.0009 247.8)", "oklch(95% 0.0003 247.8)"]
+      },
+      "light-paper": {
+        "role": "neutral",
+        "displayName": "Light Paper",
+        "tonalRamp": ["oklch(15% 0.0000 89.9)", "oklch(26% 0.0000 89.9)", "oklch(38% 0.0000 89.9)", "oklch(49% 0.0000 89.9)", "oklch(61% 0.0000 89.9)", "oklch(72% 0.0000 89.9)", "oklch(84% 0.0000 89.9)", "oklch(95% 0.0000 89.9)"]
+      },
+      "light-rail": {
+        "role": "neutral",
+        "displayName": "Light Rail",
+        "tonalRamp": ["oklch(15% 0.0006 247.8)", "oklch(26% 0.0011 247.8)", "oklch(38% 0.0016 247.8)", "oklch(49% 0.0017 247.8)", "oklch(61% 0.0017 247.8)", "oklch(72% 0.0016 247.8)", "oklch(84% 0.0009 247.8)", "oklch(95% 0.0003 247.8)"]
+      },
+      "light-panel": {
+        "role": "neutral",
+        "displayName": "Light Panel",
+        "tonalRamp": ["oklch(15% 0.0016 236.5)", "oklch(26% 0.0027 236.5)", "oklch(38% 0.0040 236.5)", "oklch(49% 0.0042 236.5)", "oklch(61% 0.0042 236.5)", "oklch(72% 0.0039 236.5)", "oklch(84% 0.0022 236.5)", "oklch(95% 0.0007 236.5)"]
+      },
+      "light-cap": {
+        "role": "neutral",
+        "displayName": "Light Cap",
+        "tonalRamp": ["oklch(15% 0.0013 247.9)", "oklch(26% 0.0023 247.9)", "oklch(38% 0.0033 247.9)", "oklch(49% 0.0035 247.9)", "oklch(61% 0.0035 247.9)", "oklch(72% 0.0032 247.9)", "oklch(84% 0.0018 247.9)", "oklch(95% 0.0006 247.9)"]
+      },
+      "light-ink": {
+        "role": "neutral",
+        "displayName": "Light Ink",
+        "tonalRamp": ["oklch(15% 0.0019 248.1)", "oklch(26% 0.0033 248.1)", "oklch(38% 0.0048 248.1)", "oklch(49% 0.0050 248.1)", "oklch(61% 0.0050 248.1)", "oklch(72% 0.0047 248.1)", "oklch(84% 0.0027 248.1)", "oklch(95% 0.0008 248.1)"]
+      },
+      "light-muted": {
+        "role": "neutral",
+        "displayName": "Light Muted",
+        "tonalRamp": ["oklch(15% 0.0054 248.1)", "oklch(26% 0.0094 248.1)", "oklch(38% 0.0137 248.1)", "oklch(49% 0.0144 248.1)", "oklch(61% 0.0144 248.1)", "oklch(72% 0.0135 248.1)", "oklch(84% 0.0077 248.1)", "oklch(95% 0.0024 248.1)"]
+      },
+      "light-edge": {
+        "role": "neutral",
+        "displayName": "Light Edge",
+        "tonalRamp": ["oklch(15% 0.0029 241.7)", "oklch(26% 0.0050 241.7)", "oklch(38% 0.0074 241.7)", "oklch(49% 0.0078 241.7)", "oklch(61% 0.0078 241.7)", "oklch(72% 0.0072 241.7)", "oklch(84% 0.0041 241.7)", "oklch(95% 0.0013 241.7)"]
+      },
+      "light-rule": {
+        "role": "neutral",
+        "displayName": "Light Rule",
+        "tonalRamp": ["oklch(15% 0.0042 248.0)", "oklch(26% 0.0074 248.0)", "oklch(38% 0.0108 248.0)", "oklch(49% 0.0113 248.0)", "oklch(61% 0.0113 248.0)", "oklch(72% 0.0106 248.0)", "oklch(84% 0.0060 248.0)", "oklch(95% 0.0019 248.0)"]
+      },
+      "light-selected": {
+        "role": "primary",
+        "displayName": "Light Selected",
+        "tonalRamp": ["oklch(15% 0.0190 84.6)", "oklch(26% 0.0330 84.6)", "oklch(38% 0.0482 84.6)", "oklch(49% 0.0508 84.6)", "oklch(61% 0.0508 84.6)", "oklch(72% 0.0474 84.6)", "oklch(84% 0.0271 84.6)", "oklch(95% 0.0085 84.6)"]
+      },
+      "light-accent": {
+        "role": "primary",
+        "displayName": "Light Accent",
+        "tonalRamp": ["oklch(15% 0.0413 60.6)", "oklch(26% 0.0717 60.6)", "oklch(38% 0.1047 60.6)", "oklch(49% 0.1103 60.6)", "oklch(61% 0.1103 60.6)", "oklch(72% 0.1029 60.6)", "oklch(84% 0.0588 60.6)", "oklch(95% 0.0184 60.6)"]
+      },
+      "light-good": {
+        "role": "secondary",
+        "displayName": "Light Good",
+        "tonalRamp": ["oklch(15% 0.0350 156.4)", "oklch(26% 0.0607 156.4)", "oklch(38% 0.0888 156.4)", "oklch(49% 0.0935 156.4)", "oklch(61% 0.0935 156.4)", "oklch(72% 0.0872 156.4)", "oklch(84% 0.0498 156.4)", "oklch(95% 0.0156 156.4)"]
+      },
+      "light-quote": {
+        "role": "secondary",
+        "displayName": "Light Quote",
+        "tonalRamp": ["oklch(15% 0.0325 63.4)", "oklch(26% 0.0564 63.4)", "oklch(38% 0.0824 63.4)", "oklch(49% 0.0868 63.4)", "oklch(61% 0.0868 63.4)", "oklch(72% 0.0810 63.4)", "oklch(84% 0.0463 63.4)", "oklch(95% 0.0145 63.4)"]
+      },
+      "light-warning": {
+        "role": "secondary",
+        "displayName": "Light Warning",
+        "tonalRamp": ["oklch(15% 0.0564 26.4)", "oklch(26% 0.0978 26.4)", "oklch(38% 0.1430 26.4)", "oklch(49% 0.1505 26.4)", "oklch(61% 0.1505 26.4)", "oklch(72% 0.1405 26.4)", "oklch(84% 0.0803 26.4)", "oklch(95% 0.0251 26.4)"]
+      },
+      "key": {
+        "role": "primary",
+        "displayName": "Key",
+        "tonalRamp": ["oklch(15% 0.0560 79.3)", "oklch(26% 0.0971 79.3)", "oklch(38% 0.1420 79.3)", "oklch(49% 0.1494 79.3)", "oklch(61% 0.1494 79.3)", "oklch(72% 0.1395 79.3)", "oklch(84% 0.0797 79.3)", "oklch(95% 0.0249 79.3)"]
+      },
+      "key-ink": {
+        "role": "neutral",
+        "displayName": "Key Ink",
+        "tonalRamp": ["oklch(15% 0.0075 84.2)", "oklch(26% 0.0130 84.2)", "oklch(38% 0.0190 84.2)", "oklch(49% 0.0200 84.2)", "oklch(61% 0.0200 84.2)", "oklch(72% 0.0186 84.2)", "oklch(84% 0.0106 84.2)", "oklch(95% 0.0033 84.2)"]
+      },
+      "key-hover": {
+        "role": "primary",
+        "displayName": "Key Hover",
+        "tonalRamp": ["oklch(15% 0.0448 83.9)", "oklch(26% 0.0776 83.9)", "oklch(38% 0.1134 83.9)", "oklch(49% 0.1194 83.9)", "oklch(61% 0.1194 83.9)", "oklch(72% 0.1114 83.9)", "oklch(84% 0.0637 83.9)", "oklch(95% 0.0199 83.9)"]
+      }
+    },
+    "typographyMeta": {
+      "title": {
+        "displayName": "Document title",
+        "purpose": "Reader and editor"
+      },
+      "body": {
+        "displayName": "Reading text",
+        "purpose": "Rendered prose"
+      },
+      "source": {
+        "displayName": "Source",
+        "purpose": "Editing Markdown and plain text"
+      },
+      "label": {
+        "displayName": "Condensed label",
+        "purpose": "Pane and table headers"
+      },
+      "action": {
+        "displayName": "Action",
+        "purpose": "Commands and buttons"
+      }
+    },
+    "breakpoints": [
+      {
+        "name": "Search columns (pane)",
+        "value": "560px"
+      },
+      {
+        "name": "Medium window",
+        "value": "760px"
+      },
+      {
+        "name": "Wide window",
+        "value": "1020px"
+      }
+    ],
+    "shadows": [
+      {
+        "name": "Menu",
+        "value": "0 10px 15px -3px rgb(0 0 0 / 10%), 0 4px 6px -4px rgb(0 0 0 / 10%)",
+        "purpose": "Panels and drag label"
+      },
+      {
+        "name": "Floating pane",
+        "value": "0 20px 25px -5px rgb(0 0 0 / 10%), 0 8px 10px -6px rgb(0 0 0 / 10%)",
+        "purpose": "Detached tools"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary action",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Finish editing the current note.",
+      "html": "<button class=\"ds-primary\">Done</button>",
+      "css": ".ds-primary{height:29px;padding:0 10px;border:1px solid transparent;border-radius:4px;cursor:pointer;font:600 13px \"Adwaita Sans\", \"IBM Plex Sans\", \"Noto Sans\", \"DejaVu Sans\", sans-serif;background:#ffbf48;color:#1d180e}.ds-primary:hover{background:#ffd379}.ds-primary:focus-visible{border-color:#1d180e}"
+    },
+    {
+      "name": "Quiet action",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "Keep Save reachable alongside Done.",
+      "html": "<div class=\"ds-bar\"><button class=\"ds-quiet\">Save</button></div>",
+      "css": ".ds-bar{display:inline-block;background:#1c1e20;padding:6px}.ds-quiet{height:29px;padding:0 10px;border:1px solid transparent;border-radius:4px;cursor:pointer;font:600 13px \"Adwaita Sans\", \"IBM Plex Sans\", \"Noto Sans\", \"DejaVu Sans\", sans-serif;background:transparent;color:#f2f2ef}.ds-quiet:hover{background:#25282a;color:#fec04c}.ds-quiet:focus-visible{border-color:#fec04c}"
+    },
+    {
+      "name": "Saved search",
+      "kind": "input",
+      "refersTo": "search-field",
+      "description": "Search saved bodies, separate from Find in the working text.",
+      "html": "<label class=\"ds-search\"><svg aria-hidden=\"true\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"10.5\" cy=\"10.5\" r=\"7.5\"/><path d=\"m16 16 5 5\"/></svg><input type=\"search\" aria-label=\"Search saved bodies\" value=\"ebb tide\"></label>",
+      "css": ".ds-search{display:flex;align-items:center;gap:8px;max-width:250px;height:31px;box-sizing:border-box;padding:0 8px;border:1px solid #585e64;border-radius:4px;color:#fec04c;background:#17191b}.ds-search:focus-within{border-color:#fec04c}.ds-search input{flex:1;min-width:0;background:transparent;color:#f2f2ef;font:13px \"Adwaita Sans\", \"IBM Plex Sans\", \"Noto Sans\", \"DejaVu Sans\", sans-serif;border:none;outline:none;caret-color:#fec04c}"
+    },
+    {
+      "name": "Folder scope",
+      "kind": "nav",
+      "refersTo": "folder-selected",
+      "description": "Show the active folder and its note count.",
+      "html": "<button class=\"ds-folder\" aria-pressed=\"true\"><svg aria-hidden=\"true\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2.5 6q0-2 2-2H10l2 2.5h7.5q2 0 2 2V18q0 2-2 2h-15q-2 0-2-2Z\"/><path d=\"M3 9h18\"/></svg>Drafts<span>1</span></button>",
+      "css": ".ds-folder{border:1px solid transparent;border-radius:4px;cursor:pointer;font:600 13px \"Adwaita Sans\", \"IBM Plex Sans\", \"Noto Sans\", \"DejaVu Sans\", sans-serif;display:flex;align-items:center;gap:8px;background:#392f1e;color:#fec04c;height:31px;width:188px;max-width:100%;padding:0 8px}.ds-folder span{margin-left:auto;font-size:12px}.ds-folder:focus-visible{border-color:#fec04c}"
+    },
+    {
+      "name": "Saved result",
+      "kind": "custom",
+      "refersTo": "result-selected",
+      "description": "Keep a matching passage beside its file and line, stacking in narrow panes.",
+      "html": "<div class=\"ds-hits\"><button class=\"ds-hit\" aria-pressed=\"true\"><span>Drafts/first-ferry.md</span><span>9</span><span>On an <mark>ebb tide</mark>, listen for a second bell.</span></button></div>",
+      "css": ".ds-hits{container-type:inline-size}.ds-hit{display:grid;grid-template-columns:24% 9% 1fr;width:100%;height:32px;text-align:left;background:#392f1e;color:#f2f2ef;border:0;border-bottom:1px solid #383c3e;padding:0;cursor:pointer;font:14px \"Adwaita Sans\", \"IBM Plex Sans\", \"Noto Sans\", \"DejaVu Sans\", sans-serif}.ds-hit span{line-height:31px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 12px}.ds-hit span:not(:last-child){border-right:1px solid #383c3e;color:#fec04c;font-size:13px;font-weight:600}.ds-hit span:nth-child(2){text-align:center;font:12px/31px \"Adwaita Mono\", \"Noto Sans Mono\", \"DejaVu Sans Mono\", Menlo, Consolas, monospace}.ds-hit mark{background:#ffbf48;color:#1d180e;font-weight:600}.ds-hit:hover{background:#25282a}.ds-hit:focus-visible{outline:1px solid #fec04c;outline-offset:-1px}@container (max-width:559px){.ds-hit{height:64px;grid-template-columns:1fr auto}.ds-hit span:last-child{grid-column:1/-1}.ds-hit span:not(:last-child){border:none}.ds-hit span:nth-child(2)::before{content:\"Line \"}}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Signal",
+    "overview": "A writer checking a reference should be able to read a complete sentence without losing their place in the draft. The document gets a centered text column. Saved lines use the full width of their pane so paths, line numbers and excerpts line up.\n\nThe departure board influence shows in the narrow labels and aligned rows. Text changes immediately when the user types or moves a selection. The controls and save state travel with the document.",
+    "keyCharacteristics": [
+      "A readable measure for prose and a fixed pitch for source.",
+      "Ruled rows for information that needs comparison.",
+      "A visible distinction between working text and saved text."
+    ],
+    "rules": [
+      {
+        "name": "The Save State Rule",
+        "body": "Name the state in text. A protected draft and a saved note mean different things even when the writer cannot see color.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do keep a saved excerpt's path and line visible together.",
+      "Do keep focus visible after closing a menu."
+    ],
+    "donts": [
+      "Don't label a checkpoint as Saved.",
+      "Don't animate the words or shift columns when a row becomes selected."
+    ]
+  }
+}
